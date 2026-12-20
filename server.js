@@ -349,6 +349,10 @@ app.get('/api/info', async (req, res) => {
       sizes,
       hasVideo: heights.length > 0 || formats.some(f => f.vcodec !== 'none' && VIDEO_EXT.includes(f.ext)), // enlaces directos sin altura declarada
       isLive: !!d.is_live,
+      // datos de la página del video (la pantalla de ver video los muestra)
+      description: String(d.description || '').slice(0, 5000),
+      likes: d.like_count || 0, views: d.view_count || 0, followers: d.channel_follower_count || 0,
+      channelUrl: d.channel_url || d.uploader_url || '', uploadDate: d.upload_date || '',
       playlist: await plPromise
     });
   } catch (e) { res.status(422).json({ error: e.message }); }
@@ -369,12 +373,18 @@ async function ytApiSearch(q) {
     thumbnail: 'https://i.ytimg.com/vi/' + i.id.videoId + '/mqdefault.jpg', url: 'https://www.youtube.com/watch?v=' + i.id.videoId
   }));
 }
+// Las categorías del inicio repiten las mismas búsquedas: se guardan 15 minutos.
+const searchCache = new Map(), SEARCH_TTL = 15 * 60 * 1000;
 app.get('/api/search', async (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 120);
+  // sin emojis ni símbolos: en Windows yt-dlp no los recibe bien y la búsqueda falla
+  const q = String(req.query.q || '').replace(/[^\p{L}\p{N}\p{P}\s]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!q) return res.status(400).json({ error: 'Escribe qué quieres buscar.' });
+  const hit = searchCache.get(q.toLowerCase());
+  if (hit && Date.now() - hit.at < SEARCH_TTL) return res.json(hit.data);
+  const send = data => { searchCache.set(q.toLowerCase(), { at: Date.now(), data }); if (searchCache.size > 100) searchCache.delete(searchCache.keys().next().value); res.json(data); };
   try {
     if (process.env.YOUTUBE_API_KEY) { // API oficial de YouTube si hay clave; si falla, se usa yt-dlp
-      try { return res.json({ results: await ytApiSearch(q), source: 'api' }); } catch (e) { console.warn('YouTube API:', e.message); }
+      try { return send({ results: await ytApiSearch(q), source: 'api' }); } catch (e) { console.warn('YouTube API:', e.message); }
     }
     const d = await runJson(['--flat-playlist', '-J', '--no-warnings', 'ytsearch12:' + q]);
     const results = (d.entries || []).filter(e => e && e.id).map(e => ({
@@ -382,11 +392,29 @@ app.get('/api/search', async (req, res) => {
       title: e.title,
       channel: e.channel || e.uploader || '',
       duration: e.duration || 0,
+      views: e.view_count || 0,
       thumbnail: (e.thumbnails && e.thumbnails.length ? e.thumbnails[e.thumbnails.length - 1].url : '') || 'https://i.ytimg.com/vi/' + e.id + '/mqdefault.jpg',
       url: e.url && /^https?:/.test(e.url) ? e.url : 'https://www.youtube.com/watch?v=' + e.id
     }));
-    res.json({ results });
+    send({ results });
   } catch (e) { res.status(422).json({ error: e.message }); }
+});
+
+// Foto del canal: la página del canal de YouTube la publica en og:image. Se guarda un día por canal.
+const avatarCache = new Map(), AVATAR_TTL = 24 * 3600 * 1000;
+const CHANNEL_URL = /^https:\/\/(www\.|m\.)?youtube\.com\/(channel\/[\w-]+|@[^/?#]+|c\/[^/?#]+|user\/[^/?#]+)\/?$/;
+app.get('/api/avatar', async (req, res) => {
+  const url = String(req.query.url || '');
+  if (!CHANNEL_URL.test(url)) return res.status(400).json({ error: 'Enlace de canal no válido.' });
+  const hit = avatarCache.get(url);
+  if (hit && Date.now() - hit.at < AVATAR_TTL) return res.json({ avatar: hit.avatar });
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(15000) });
+    const m = /<meta property="og:image" content="(https:\/\/yt3\.(?:googleusercontent|ggpht)\.com\/[^"]+)"/.exec(await r.text());
+    const avatar = m ? m[1].replace(/=s\d+-/, '=s176-') : '';
+    avatarCache.set(url, { at: Date.now(), avatar });
+    res.json({ avatar });
+  } catch { res.json({ avatar: '' }); }
 });
 
 // ---------- descargas ----------
