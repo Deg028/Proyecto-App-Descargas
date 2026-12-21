@@ -39,7 +39,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 ## Reproductor de la biblioteca
 
 Al reproducir algo de la **Biblioteca**, la lista visible queda como cola y aparece una barra abajo. Tócala para abrir *Reproduciendo*:
-- **Letra** sincronizada (se resalta la línea que suena; toca una línea para saltar a ella).
+- **Letra** sincronizada (se resalta la línea que suena; toca una línea para saltar a ella). Si la letra guardada no tiene tiempos, Tonea vuelve a buscar la sincronizada al abrirla. Las letras en japonés llevan el **romaji** debajo (botón *Romaji* para mostrarlo u ocultarlo); se genera en el PC con [kuroshiro](https://github.com/hexenq/kuroshiro) y alguna lectura poco común puede salir aproximada.
 - **Cola:** arrastra para reordenar (o Alt + ↑/↓), toca para saltar, quita canciones. Aleatorio y repetir (no / toda / una).
 - **Sonido:** velocidad con o sin cambio de tono, ecualizador de 10 bandas con preajustes, igualar el volumen entre canciones y temporizador para dormir (15 a 60 min o al terminar la canción).
 - Teclas multimedia y el panel multimedia de Windows funcionan aunque Tonea esté detrás. Espacio pausa; Mayús + ←/→ cambia de canción.

@@ -12,7 +12,7 @@ window.player = (() => {
   };
   const S = {   // ajustes que se recuerdan
     shuffle: store.get('p.shuffle', false), repeat: store.get('p.repeat', 'off'), vol: store.get('p.vol', 0.8),
-    keepPitch: store.get('p.pitch', true), eq: store.get('p.eq', PRESETS.Plano), norm: store.get('p.norm', false)
+    keepPitch: store.get('p.pitch', true), eq: store.get('p.eq', PRESETS.Plano), norm: store.get('p.norm', false), roman: store.get('p.roman', true)
   };
   let queue = [], order = [], pos = -1, lyrics = null, sleepT = 0, sleepEnd = 0, sleepAtEnd = false, sleepTick = 0;
   const cur = () => queue[order[pos]];
@@ -149,12 +149,18 @@ window.player = (() => {
     let r = null;
     try { r = await api('/api/lyrics?file=' + encodeURIComponent(f.name)); } catch { /* sin conexión */ }
     if (cur() !== f) return;
+    // romaji debajo de cada línea en japonés (botón para mostrarlo u ocultarlo)
+    const roman = (r && r.roman) || {}, hasRoman = Object.keys(roman).length > 0;
+    const rom = text => (roman[text] ? `<span class="lr">${esc(roman[text])}</span>` : '');
+    const tools = hasRoman ? `<div class="lrc-tools"><button class="chip-btn ${S.roman ? 'on' : ''}" data-roman aria-pressed="${S.roman}">Romaji</button></div>` : '';
+    box.classList.toggle('no-roman', !S.roman);
     if (r && r.synced) {
       lyrics = parseLrc(r.synced);
-      box.innerHTML = '<div class="lrc">' + lyrics.map((l, i) => `<button class="lrc-line" data-lt="${l.t}" data-li="${i}">${esc(l.text) || '♪'}</button>`).join('') + `</div><p class="lrc-src muted small">Letra: ${esc(r.source)}</p>`;
+      box.innerHTML = tools + '<div class="lrc">' + lyrics.map((l, i) => `<button class="lrc-line" data-lt="${l.t}" data-li="${i}"><span class="lo">${esc(l.text) || '♪'}</span>${rom(l.text)}</button>`).join('') + `</div><p class="lrc-src muted small">Letra: ${esc(r.source)}</p>`;
     } else if (r && r.plain) {
-      box.innerHTML = `<div class="lrc plain">${esc(r.plain)}</div><p class="lrc-src muted small">Letra sin tiempos · ${esc(r.source)}</p>`;
+      box.innerHTML = tools + `<div class="lrc plain">${r.plain.split(/\r?\n/).map(l => `<p class="lp"><span class="lo">${esc(l) || '&nbsp;'}</span>${rom(l.trim())}</p>`).join('')}</div><p class="lrc-src muted small">Letra sin tiempos · ${esc(r.source)}</p>`;
     } else box.innerHTML = '<div class="empty"><p>No encontramos la letra de esta canción.</p></div>';
+    lastLine = -1;
     if (f.name && r && (r.synced || r.plain) && !f.lyrics) f.lyrics = true;
   }
   let lastLine = -1;
@@ -253,7 +259,12 @@ window.player = (() => {
   for (const id of ['#pbSeek', '#npSeek']) $(id).addEventListener('input', e => { if (media.duration) media.currentTime = e.target.value / 1000 * media.duration; });
 
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep]'); if (!b) return;
+    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep], [data-roman]'); if (!b) return;
+    if (b.dataset.roman !== undefined) {
+      S.roman = !S.roman; store.set('p.roman', S.roman);
+      b.classList.toggle('on', S.roman); b.setAttribute('aria-pressed', S.roman); $('#npLyrics').classList.toggle('no-roman', !S.roman);
+      return paintLyric(media.currentTime, true);
+    }
     if (b.dataset.npt) return setTab(b.dataset.npt);
     if (b.dataset.qplay !== undefined) { pos = +b.dataset.qplay; return load(true); }
     if (b.dataset.qdel !== undefined) { const k = +b.dataset.qdel, playing = order[pos]; order.splice(k, 1); pos = order.indexOf(playing); return renderQueue(); }

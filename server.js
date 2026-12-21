@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const os = require('os');
 const QR = require('qrcode');
 const ytm = require('./music');
-const { findLyrics } = require('./lyrics');
+const { findLyrics, romanize } = require('./lyrics');
 
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
@@ -476,18 +476,31 @@ app.get('/api/music/match', async (req, res) => {
   catch { res.json({ song: null }); }
 });
 // Letra de un archivo de la biblioteca (.lrc guardado o se busca y se guarda) o de una canción cualquiera.
+// Si la letra guardada no tiene tiempos, se busca otra vez la sincronizada (una vez por archivo cada vez que se abre Tonea).
+const relooked = new Set();
+// Añade el romaji si la letra está en japonés ({ roman: { "línea": "romaji" } }).
+async function withRoman(l) {
+  if (!l || !(l.synced || l.plain)) return l || { synced: '', plain: '', source: '' };
+  try { return { ...l, roman: await romanize(l.synced || l.plain) }; } catch (e) { console.warn('romaji:', e.message); return l; }
+}
 app.get('/api/lyrics', async (req, res) => {
   const f = req.query.file ? safeName(req, req.query.file) : null;
   if (f) {
     const lrc = sidecar(f.full, '.lrc');
-    if (fs.existsSync(lrc)) { const t = fs.readFileSync(lrc, 'utf8'); return res.json(/^\[\d+:\d/m.test(t) ? { synced: t, plain: '', source: 'archivo' } : { synced: '', plain: t, source: 'archivo' }); }
-    const meta = readMeta(f.full);
-    const l = await findLyrics(meta).catch(() => null);
+    if (fs.existsSync(lrc)) {
+      const t = fs.readFileSync(lrc, 'utf8'), synced = /^\[\d+:\d/m.test(t);
+      if (synced || relooked.has(f.full)) return res.json(await withRoman(synced ? { synced: t, plain: '', source: 'archivo' } : { synced: '', plain: t, source: 'archivo' }));
+      relooked.add(f.full);
+      const l = await findLyrics(readMeta(f.full)).catch(() => null);
+      if (l && l.synced) { saveLyrics(f.full, l); return res.json(await withRoman(l)); }
+      return res.json(await withRoman({ synced: '', plain: t, source: 'archivo' }));
+    }
+    const l = await findLyrics(readMeta(f.full)).catch(() => null);
     if (l) saveLyrics(f.full, l);
-    return res.json(l || { synced: '', plain: '', source: '' });
+    return res.json(await withRoman(l));
   }
   const l = await findLyrics({ artist: String(req.query.artist || ''), title: String(req.query.title || ''), duration: Number(req.query.duration) || 0, videoId: String(req.query.id || '') }).catch(() => null);
-  res.json(l || { synced: '', plain: '', source: '' });
+  res.json(await withRoman(l));
 });
 
 // ---------- descargas ----------
