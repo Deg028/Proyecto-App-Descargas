@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const QR = require('qrcode');
+const ytm = require('./music');
+const { findLyrics } = require('./lyrics');
 
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
@@ -200,6 +202,7 @@ const ERRORS = [
   [/HTTP Error 403/i, 'El sitio rechazó la descarga (error 403). Prueba más tarde.'],
   [/HTTP Error 429|Too Many Requests/i, 'Demasiadas solicitudes al sitio: espera unos minutos.'],
   [/Unable to download webpage|getaddrinfo|Temporary failure|timed out|Network is unreachable|Connection (?:refused|reset)/i, 'No se pudo conectar con el sitio. Revisa tu conexión.'],
+  [/while decompressing data|IncompleteRead|Connection broken/i, 'Se cortó la conexión durante la descarga. Pulsa Reintentar.'],
   [/ffmpeg|ffprobe|Postprocessing/i, 'Falló la conversión del archivo (ffmpeg).'],
   [/live event|is live|will begin in/i, 'Es una transmisión en vivo y todavía no se puede descargar.']
 ];
@@ -417,21 +420,79 @@ app.get('/api/avatar', async (req, res) => {
   } catch { res.json({ avatar: '' }); }
 });
 
+// ---------- YouTube Music y letras ----------
+const musicRoute = fn => async (req, res) => {
+  try { res.json(await fn(req)); } catch (e) { console.warn('YouTube Music:', e.message); res.status(502).json({ error: 'YouTube Music no respondió. Inténtalo de nuevo en un momento.' }); }
+};
+app.get('/api/music/search', musicRoute(req => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (!q) throw new Error('vacío');
+  return ytm.search(q, String(req.query.type || 'song')).then(results => ({ results }));
+}));
+app.get('/api/music/album/:id', musicRoute(req => ytm.getAlbum(String(req.params.id).slice(0, 64))));
+app.get('/api/music/artist/:id', musicRoute(req => ytm.getArtist(String(req.params.id).slice(0, 64))));
+app.get('/api/music/explore', musicRoute(() => ytm.explore()));
+// La grabación de álbum de un videoclip (para descargar la canción sin intros ni escenas).
+app.get('/api/music/match', async (req, res) => {
+  try { res.json({ song: await ytm.matchSong({ title: String(req.query.title || ''), channel: String(req.query.channel || ''), duration: Number(req.query.duration) || 0 }) }); }
+  catch { res.json({ song: null }); }
+});
+// Letra de un archivo de la biblioteca (.lrc guardado o se busca y se guarda) o de una canción cualquiera.
+app.get('/api/lyrics', async (req, res) => {
+  const f = req.query.file ? safeName(req, req.query.file) : null;
+  if (f) {
+    const lrc = sidecar(f.full, '.lrc');
+    if (fs.existsSync(lrc)) { const t = fs.readFileSync(lrc, 'utf8'); return res.json(/^\[\d+:\d/m.test(t) ? { synced: t, plain: '', source: 'archivo' } : { synced: '', plain: t, source: 'archivo' }); }
+    const meta = readMeta(f.full);
+    const l = await findLyrics(meta).catch(() => null);
+    if (l) saveLyrics(f.full, l);
+    return res.json(l || { synced: '', plain: '', source: '' });
+  }
+  const l = await findLyrics({ artist: String(req.query.artist || ''), title: String(req.query.title || ''), duration: Number(req.query.duration) || 0, videoId: String(req.query.id || '') }).catch(() => null);
+  res.json(l || { synced: '', plain: '', source: '' });
+});
+
 // ---------- descargas ----------
 const jobs = new Map();
 const queue = [];
 let running = 0;
 
+// Junto a cada archivo: NOMBRE.json (título, artista, portada…), NOMBRE.lrc (letra) y NOMBRE.jpg (portada).
+const sidecar = (full, ext) => (ext === '.json' ? full + '.json' : full.replace(/\.[^.\\/]+$/, '') + ext);
+function readMeta(full) {
+  try { return JSON.parse(fs.readFileSync(sidecar(full, '.json'), 'utf8')); } catch { return { title: cleanTitle(path.basename(full)), artist: '' }; }
+}
+const cleanTitle = n => n.replace(/\.[^.]+$/, '').replace(/\s\[[\w-]{6,}\](\s\([^)]*\))?$/, '');
+function saveLyrics(full, l) {
+  const text = l.synced || l.plain;
+  if (text) try { fs.writeFileSync(sidecar(full, '.lrc'), text); } catch { /* sin disco */ }
+}
+
 function buildArgs(job) {
+  const tag = job.kind === 'audio' ? (job.format === 'wav' ? 'wav' : job.format === 'original' ? 'orig' : job.quality + 'k') : job.quality === 'best' ? 'max' : job.quality + 'p';
   const base = [
     '--no-playlist', '--no-warnings', '--color', 'never', '--newline', '--progress',
     '--progress-template', 'download:TNP|%(info.format_id)s|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
     '--progress-template', 'postprocess:TNPP|%(progress.status)s',
-    '--ffmpeg-location', BIN, '-P', job.dir, '-o', `%(title).110B [%(id)s] (${job.kind === 'audio' ? (job.format === 'wav' ? 'wav' : job.quality + 'k') : job.quality === 'best' ? 'max' : job.quality + 'p'}).%(ext)s`,
-    '--windows-filenames', '--no-mtime', '--embed-metadata', '--print', 'after_move:filepath'
+    '--ffmpeg-location', BIN, '-P', job.dir, '-o', `%(title).110B [%(id)s] (${tag}).%(ext)s`,
+    '--windows-filenames', '--no-mtime', '--embed-metadata',
+    // separado por tabuladores: los títulos llevan a veces "|"
+    '--print', 'after_move:TNM\t%(artist,creator,uploader,channel|)s\t%(track,title|)s\t%(album|)s\t%(duration|0)s\t%(id)s',
+    '--print', 'after_move:filepath'
   ];
+  // Portada: se guarda al lado (para la biblioteca) y, donde el formato lo admite, dentro del archivo.
+  const canEmbed = job.kind === 'audio' ? job.format !== 'wav' : job.format !== 'webm';
+  if (job.cover) {
+    base.push('--write-thumbnail', '--convert-thumbnails', 'jpg');
+    if (canEmbed) base.push('--embed-thumbnail');
+    // En la música, la portada se recorta cuadrada como la de un disco.
+    if (canEmbed && job.kind === 'audio') base.push('--ppa', `EmbedThumbnail+ffmpeg_o:-c:v mjpeg -vf crop="'if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'"`);
+  }
+  // SponsorBlock: quita patrocinios, autopromoción y, en los videoclips, las partes sin música.
+  if (job.sponsor) base.push('--sponsorblock-remove', 'sponsor,selfpromo,interaction,music_offtopic');
   if (job.kind === 'audio') {
-    const args = ['-x', '--audio-format', job.format];
+    // "original": el audio de YouTube tal cual (Opus o AAC), sin volver a comprimirlo.
+    const args = job.format === 'original' ? ['-f', 'ba', '-x'] : ['-x', '--audio-format', job.format];
     if (job.format === 'mp3' || job.format === 'm4a' || job.format === 'opus') args.push('--audio-quality', job.quality + 'K');
     return [...base, ...args, '--', job.url];
   }
@@ -464,7 +525,10 @@ function runJob(job) {
     const onLine = raw => {
       const line = raw.trim();
       if (!line) return;
-      if (line.startsWith('TNPP|')) {
+      if (line.startsWith('TNM\t')) {
+        const [, artist, title, album, duration, id] = line.split('\t');
+        job.meta = { artist, title, album, duration: Number(duration) || 0, id };
+      } else if (line.startsWith('TNPP|')) {
         if (line.includes('started')) { job.status = 'converting'; job.percent = 99; job.speed = ''; job.eta = ''; }
       } else if (line.startsWith('TNP|')) {
         // yt-dlp informa cada flujo (video y audio) por separado: se combinan en un solo porcentaje.
@@ -487,7 +551,7 @@ function runJob(job) {
       if (buf) onLine(buf);
       job.proc = null;
       if (job.status === 'canceled') return resolve();
-      if (code === 0 && job.file) { job.status = 'done'; job.percent = 100; job.speed = ''; job.eta = ''; }
+      if (code === 0 && job.file) { job.status = 'done'; job.percent = 100; job.speed = ''; job.eta = ''; finishJob(job); }
       else {
         const last = errTail.trim().split('\n').filter(Boolean).pop() || 'La descarga falló.';
         job.error = friendlyError(last);
@@ -506,35 +570,105 @@ function runJob(job) {
   });
 }
 
-const FORMATS = { video: ['mp4', 'webm', 'mkv'], audio: ['mp3', 'm4a', 'opus', 'wav'] };
+// Al terminar: ficha con los datos de la canción y, si se pidió, la letra.
+function finishJob(job) {
+  const full = path.join(job.dir, job.file), m = job.meta || {};
+  const jpg = sidecar(full, '.jpg');
+  const meta = {
+    title: m.title || job.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, id: m.id || '',
+    url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : ''
+  };
+  try { fs.writeFileSync(sidecar(full, '.json'), JSON.stringify(meta)); } catch { /* sin disco */ }
+  if (job.syncId) markSynced(job.syncId, idOfUrl(job.url));
+  if (job.lyrics && job.kind === 'audio') findLyrics({ ...meta, videoId: meta.id }).then(l => { if (l) saveLyrics(full, l); }).catch(() => {});
+}
+
+const FORMATS = { video: ['mp4', 'webm', 'mkv'], audio: ['mp3', 'm4a', 'opus', 'wav', 'original'] };
+// Valida las opciones de descarga que envía la página (las mismas para una descarga suelta, una lista o una lista sincronizada).
+function readOptions(b) {
+  const kind = b.kind === 'audio' ? 'audio' : 'video';
+  const format = String(b.format || '').toLowerCase();
+  if (!FORMATS[kind].includes(format)) return null;
+  let quality;
+  if (kind === 'audio') quality = [128, 192, 256, 320].includes(Number(b.quality)) ? Number(b.quality) : 192;
+  else quality = b.quality === 'best' ? 'best' : [144, 240, 360, 480, 720, 1080, 1440, 2160].includes(Number(b.quality)) ? Number(b.quality) : 720;
+  return { kind, format, quality, sponsor: !!b.sponsor, lyrics: b.lyrics !== false, cover: b.cover !== false };
+}
+function addJob(it, opts, owner, dir, created, syncId) {
+  const job = {
+    id: crypto.randomUUID(), url: it.url, ...opts,
+    title: String(it.title || it.url).slice(0, 200), thumbnail: String(it.thumbnail || ''),
+    status: 'queued', percent: 0, speed: '', eta: '', file: null, error: null, created, proc: null,
+    fid: null, stream: 0, streamMax: 0, owner, dir, syncId: syncId || null, meta: null
+  };
+  jobs.set(job.id, job);
+  queue.push(job);
+  return job;
+}
 
 app.post('/api/download', (req, res) => {
   const b = req.body || {};
   // Un solo enlace ({ url, title, thumbnail }) o varios a la vez ({ items: [...] }, p. ej. una lista de reproducción).
   const many = Array.isArray(b.items);
   const list = (many ? b.items.slice(0, PLAYLIST_MAX) : [b]).map(it => ({ url: parseUrl(it && it.url), title: it && it.title, thumbnail: it && it.thumbnail })).filter(it => it.url);
-  const kind = b.kind === 'audio' ? 'audio' : 'video';
-  const format = String(b.format || '').toLowerCase();
+  const opts = readOptions(b);
   if (!list.length) return res.status(400).json({ error: 'Enlace no válido.' });
-  if (!FORMATS[kind].includes(format)) return res.status(400).json({ error: 'Formato no permitido.' });
-  let quality;
-  if (kind === 'audio') quality = [128, 192, 256, 320].includes(Number(b.quality)) ? Number(b.quality) : 192;
-  else quality = b.quality === 'best' ? 'best' : [144, 240, 360, 480, 720, 1080, 1440, 2160].includes(Number(b.quality)) ? Number(b.quality) : 720;
-
+  if (!opts) return res.status(400).json({ error: 'Formato no permitido.' });
   const owner = ownerOf(req), dir = userDir(req), now = Date.now();
-  const created = list.map((it, i) => {
-    const job = {
-      id: crypto.randomUUID(), url: it.url, kind, format, quality,
-      title: String(it.title || it.url).slice(0, 200), thumbnail: String(it.thumbnail || ''),
-      status: 'queued', percent: 0, speed: '', eta: '', file: null, error: null, created: now - i, proc: null, // -i: conserva el orden de la lista
-      fid: null, stream: 0, streamMax: 0, owner, dir
-    };
-    jobs.set(job.id, job);
-    queue.push(job);
-    return job;
-  });
+  const created = list.map((it, i) => addJob(it, opts, owner, dir, now - i)); // -i: conserva el orden de la lista
   pump();
   res.status(201).json(many ? created.map(publicJob) : publicJob(created[0]));
+});
+
+// ---------- listas que se mantienen descargadas ----------
+// Se revisan al arrancar y cada 6 horas; lo que se añadió a la lista desde la última vez se descarga con las mismas opciones.
+const SYNC_FILE = path.join(DATA, 'synced.json');
+let synced = [];
+try { synced = JSON.parse(fs.readFileSync(SYNC_FILE, 'utf8')); } catch { /* ninguna */ }
+const saveSynced = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SYNC_FILE, JSON.stringify(synced, null, 1)); } catch { /* sin disco */ } };
+function markSynced(syncId, videoId) {
+  const s = synced.find(x => x.id === syncId);
+  if (s && videoId && !s.done.includes(videoId)) { s.done.push(videoId); saveSynced(); }
+}
+const idOfUrl = u => (/[?&]v=([\w-]{11})/.exec(u) || /youtu\.be\/([\w-]{11})/.exec(u) || [])[1] || u;
+async function syncOne(s) {
+  const pl = await runJson(['-J', '--flat-playlist', '--yes-playlist', '--no-warnings', '--playlist-end', String(PLAYLIST_MAX), '--', s.url], 120000).then(summarizePlaylist);
+  if (!pl) throw new Error('No se pudo leer la lista.');
+  const busy = new Set([...jobs.values()].filter(j => j.syncId === s.id && j.status !== 'error' && j.status !== 'canceled').map(j => idOfUrl(j.url)));
+  const missing = pl.entries.filter(e => !s.done.includes(idOfUrl(e.url)) && !busy.has(idOfUrl(e.url)));
+  const now = Date.now();
+  missing.forEach((e, i) => addJob(e, s.opts, s.owner, s.dir, now - i, s.id));
+  Object.assign(s, { title: pl.title || s.title, count: pl.count, lastSync: now, error: '' });
+  saveSynced(); pump();
+  return missing.length;
+}
+async function syncAll() {
+  for (const s of synced) { try { await syncOne(s); } catch (e) { s.error = e.message; saveSynced(); } }
+}
+const publicSync = s => ({ id: s.id, title: s.title, url: s.url, count: s.count || 0, done: s.done.length, lastSync: s.lastSync || 0, error: s.error || '', format: s.opts.format });
+app.get('/api/synced', (req, res) => { const me = ownerOf(req); res.json(synced.filter(s => s.owner === me).map(publicSync)); });
+app.post('/api/synced', async (req, res) => {
+  const b = req.body || {}, url = parseUrl(b.url), opts = readOptions(b);
+  if (!url || !isPlaylistUrl(url)) return res.status(400).json({ error: 'Ese enlace no es una lista de reproducción.' });
+  if (!opts) return res.status(400).json({ error: 'Formato no permitido.' });
+  const owner = ownerOf(req);
+  let s = synced.find(x => x.owner === owner && x.url === url);
+  if (!s) { s = { id: crypto.randomUUID(), url, title: String(b.title || 'Lista').slice(0, 200), owner, dir: userDir(req), opts, done: [], added: Date.now() }; synced.push(s); }
+  else s.opts = opts;
+  saveSynced();
+  try { const added = await syncOne(s); res.status(201).json({ ...publicSync(s), added }); }
+  catch (e) { res.status(422).json({ error: e.message }); }
+});
+app.post('/api/synced/:id/run', async (req, res) => {
+  const s = synced.find(x => x.id === req.params.id && x.owner === ownerOf(req));
+  if (!s) return res.status(404).json({ error: 'No existe esa lista.' });
+  try { res.json({ ...publicSync(s), added: await syncOne(s) }); } catch (e) { res.status(422).json({ error: e.message }); }
+});
+app.delete('/api/synced/:id', (req, res) => {
+  const i = synced.findIndex(x => x.id === req.params.id && x.owner === ownerOf(req));
+  if (i < 0) return res.status(404).json({ error: 'No existe esa lista.' });
+  synced.splice(i, 1); saveSynced();
+  res.json({ ok: true });
 });
 
 const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, error: j.error, created: j.created });
@@ -576,7 +710,12 @@ app.get('/api/files', (req, res) => {
     const st = fs.statSync(path.join(dir, f));
     const ext = path.extname(f).slice(1).toLowerCase();
     return { name: f, ext, size: st.size, mtime: st.mtimeMs, kind: AUDIO_EXT.includes(ext) ? 'audio' : VIDEO_EXT.includes(ext) ? 'video' : 'other' };
-  }).filter(f => f.kind !== 'other').sort((a, b) => b.mtime - a.mtime);
+  }).filter(f => f.kind !== 'other').sort((a, b) => b.mtime - a.mtime).map(f => {
+    // datos de la ficha (si la descarga es de antes, solo hay el nombre)
+    const full = path.join(dir, f.name), m = readMeta(full);
+    return { ...f, title: m.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, url: m.url || '', thumbnail: m.thumbnail || '',
+      cover: m.cover && fs.existsSync(path.join(dir, m.cover)) ? m.cover : '', lyrics: fs.existsSync(sidecar(full, '.lrc')) };
+  });
   res.json(files);
 });
 
@@ -591,6 +730,9 @@ app.delete('/api/files/:name', (req, res) => {
   const f = safeName(req, req.params.name);
   if (!f) return res.status(404).json({ error: 'Archivo no encontrado.' });
   fs.unlinkSync(f.full);
+  // la portada y la letra se comparten si quedó el mismo tema en otro formato (p. ej. el MP3 y el M4A)
+  const base = f.full.replace(/\.[^.\\/]+$/, ''), twin = fs.readdirSync(path.dirname(f.full)).some(n => path.join(path.dirname(f.full), n).replace(/\.[^.\\/]+$/, '') === base && /\.(mp3|m4a|opus|wav|ogg|aac|flac|mp4|webm|mkv|mov)$/i.test(n));
+  for (const ext of twin ? ['.json'] : ['.json', '.lrc', '.jpg']) { try { fs.unlinkSync(sidecar(f.full, ext)); } catch { /* no había */ } }
   res.json({ ok: true });
 });
 
@@ -609,6 +751,8 @@ function start() {
       if (EXPOSED) console.log('Accesible desde tu red local. Clave de acceso (para ?t=): ' + TOKEN);
       console.log('yt-dlp ' + (YTDLP_VERSION || 'no instalado') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : ''));
       setTimeout(autoUpdateDaily, 3000).unref();
+      if (synced.length) setTimeout(syncAll, 60000).unref();
+      setInterval(syncAll, 6 * 3600 * 1000).unref();
       resolve(srv);
     });
     srv.on('error', reject);

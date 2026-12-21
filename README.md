@@ -23,7 +23,27 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 - **yt-dlp se actualiza solo:** al arrancar (como mucho una vez al día) y cuando una descarga falla con un error típico de versión vieja; en ese caso actualiza y reintenta una vez. También puedes forzarlo en *Descargas → Buscar actualización de yt-dlp* o con `npm run update-ytdlp`. Para desactivarlo: `TONEA_NO_AUTOUPDATE=1`.
 - **Listas de reproducción:** pega el enlace de una lista (o de un video dentro de una lista) y aparece *Descargar los N de la lista* (máximo 200), con el formato y la calidad elegidos.
 - **Cookies (opcional), para sitios que exigen sesión como Instagram:** guarda un archivo `cookies.txt` (formato Netscape) en `data/`, o define `COOKIES_FROM_BROWSER=firefox` en `.env`. En Windows, las versiones recientes de Chrome cifran sus cookies de forma que yt-dlp no suele poder leerlas (Edge puede tener el mismo problema); con Firefox suele funcionar. Usa una cuenta secundaria: los sitios pueden bloquear cuentas por actividad automática.
+- **Mantener una lista descargada:** al descargar una lista, activa *Mantener la lista descargada*. Tonea la revisa al abrirse y cada 6 horas y baja solo lo nuevo, con las mismas opciones. Se gestionan en *Descargas → Listas que se mantienen descargadas* (se guardan en `data/synced.json`).
+- **Portada, datos y letra:** con *Portada y datos de la canción* el archivo lleva dentro título, artista, álbum y portada (cuadrada en la música); la portada también se guarda al lado como `.jpg`. Con *Guardar la letra*, se guarda un `.lrc` junto a la canción (sincronizada si la hay en [LRCLib](https://lrclib.net); si no, la de YouTube Music sin tiempos). Muchos reproductores leen el `.lrc` solos.
+- **Original (sin recomprimir):** el audio del sitio tal cual (en YouTube, Opus o AAC). Es la mejor calidad posible; el MP3 siempre pierde algo al convertir.
+- **SponsorBlock:** quita de los videos de YouTube los patrocinios, la autopromoción y, en los videoclips, las partes sin música, según lo marcado por la comunidad de [SponsorBlock](https://sponsor.ajay.app).
+- **Versión de álbum:** al pedir el audio de un videoclip, Tonea busca en YouTube Music la grabación del álbum (sin intros ni escenas, con artista y álbum correctos) y la descarga en su lugar. Se puede desactivar en cada descarga.
 - Nada de esto está garantizado: los sitios cambian y a veces yt-dlp tarda unos días en adaptarse.
+
+## YouTube Music
+
+- **Inicio → Música:** álbumes y sencillos nuevos, canciones en tendencia y videos musicales nuevos (país: `TONEA_COUNTRY` en `.env`, por defecto `CO`).
+- **Búsqueda:** las pestañas *Canciones*, *Álbumes* y *Artistas* buscan en YouTube Music. Cada canción tiene un botón para bajar su audio al momento; los álbumes se bajan completos desde su página, eligiendo el formato.
+- Usa la librería [youtubei.js](https://github.com/LuanRT/YouTube.js) (MIT), que habla con la misma API que music.youtube.com, sin cuenta.
+
+## Reproductor de la biblioteca
+
+Al reproducir algo de la **Biblioteca**, la lista visible queda como cola y aparece una barra abajo. Tócala para abrir *Reproduciendo*:
+- **Letra** sincronizada (se resalta la línea que suena; toca una línea para saltar a ella).
+- **Cola:** arrastra para reordenar (o Alt + ↑/↓), toca para saltar, quita canciones. Aleatorio y repetir (no / toda / una).
+- **Sonido:** velocidad con o sin cambio de tono, ecualizador de 10 bandas con preajustes, igualar el volumen entre canciones y temporizador para dormir (15 a 60 min o al terminar la canción).
+- Teclas multimedia y el panel multimedia de Windows funcionan aunque Tonea esté detrás. Espacio pausa; Mayús + ←/→ cambia de canción.
+- **App de escritorio:** icono en la bandeja con los controles; si cierras la ventana mientras suena música, Tonea sigue sonando en la bandeja (*Salir* en su menú la cierra del todo). **Ctrl+M** o el botón del mini reproductor deja una tira pequeña siempre encima.
 
 ## Ver videos dentro de Tonea (sin la interfaz de YouTube)
 

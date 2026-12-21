@@ -1,5 +1,5 @@
 // Tonea de escritorio (Electron): ventana de la app + navegador integrado para YouTube y otros sitios.
-const { app, BrowserWindow, shell, session } = require('electron');
+const { app, BrowserWindow, shell, session, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -44,7 +44,9 @@ async function createWindow() {
   const shot = arg('shot');
   if (shot) {
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
-      if (arg('runfile')) console.log('RUN ' + await win.webContents.executeJavaScript(fs.readFileSync(arg('runfile'), 'utf8'))); // pruebas: guion a ejecutar
+      if (arg('runfile')) { // pruebas: guion a ejecutar (si falla, se informa y se sigue: la captura y el cierre no se bloquean)
+        try { console.log('RUN ' + await win.webContents.executeJavaScript(fs.readFileSync(arg('runfile'), 'utf8'))); } catch (e) { console.log('RUN ERROR ' + (e && e.message)); }
+      }
       await new Promise(r => setTimeout(r, 1500)); // deja repintar antes de capturar
       win.webContents.invalidate();
       fs.writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
@@ -57,6 +59,51 @@ async function createWindow() {
     }, Number(arg('wait')) || 3000));
   }
   win.loadURL(origin + (arg('view') ? '#' + arg('view') : ''));
+  setupPlayer(win);
+}
+
+// Reproductor: icono en la bandeja con los controles, la ventana se esconde (en vez de cerrarse) mientras suena
+// música, y mini reproductor (una tira pequeña siempre encima, abajo a la derecha).
+let tray = null;
+function setupPlayer(win) {
+  let song = { title: '', artist: '', playing: false }, normal = null;
+  const cmd = c => win.webContents.send('player-cmd', c);
+  const showWin = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'public', 'icon-192.png')).resize({ width: 16, height: 16 }));
+  const menu = () => tray.setContextMenu(Menu.buildFromTemplate([
+    { label: song.title ? (song.title + (song.artist ? ' · ' + song.artist : '')).slice(0, 64) : 'Nada sonando', enabled: false },
+    { type: 'separator' },
+    { label: song.playing ? 'Pausar' : 'Reproducir', enabled: !!song.title, click: () => cmd('toggle') },
+    { label: 'Siguiente', enabled: !!song.title, click: () => cmd('next') },
+    { label: 'Anterior', enabled: !!song.title, click: () => cmd('prev') },
+    { type: 'separator' },
+    { label: 'Mostrar Tonea', click: showWin },
+    { label: 'Salir', click: () => { app.isQuitting = true; app.quit(); } }
+  ]));
+  tray.setToolTip('Tonea'); menu();
+  tray.on('click', showWin);
+  ipcMain.on('player-state', (_e, s) => { song = s || song; tray.setToolTip(song.title ? 'Tonea · ' + song.title : 'Tonea'); menu(); });
+  app.on('second-instance', showWin);
+  app.on('before-quit', () => { app.isQuitting = true; });
+  win.on('close', e => {
+    if (song.playing && !app.isQuitting) { e.preventDefault(); win.hide(); tray.displayBalloon && tray.displayBalloon({ title: 'Tonea sigue sonando', content: 'Está en la bandeja del sistema. Clic derecho en el icono para controlarla o salir.' }); }
+  });
+  ipcMain.handle('player-mini', (_e, on) => {
+    if (on) {
+      if (!normal) normal = win.getBounds();
+      const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+      win.setMinimumSize(320, 90);
+      win.setBounds({ x: wa.x + wa.width - 500, y: wa.y + wa.height - 160, width: 480, height: 150 });
+      win.setContentSize(480, 112);
+      win.setAlwaysOnTop(true, 'floating');
+    } else {
+      win.setAlwaysOnTop(false);
+      win.setMinimumSize(380, 600);
+      if (normal) win.setBounds(normal);
+      normal = null;
+    }
+    return on;
+  });
 }
 
 app.whenReady().then(createWindow);

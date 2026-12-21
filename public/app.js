@@ -61,7 +61,18 @@ const ICONS = {
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3.5"/>',
   volume: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
   mute: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/>',
-  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  prev: '<path d="M19 20L9 12l10-8z" fill="currentColor"/><path d="M5 19V5"/>',
+  next: '<path d="M5 4l10 8-10 8z" fill="currentColor"/><path d="M19 5v14"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  repeat1: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/><path d="M11 10h1v5"/>',
+  lyrics: '<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>',
+  queue: '<path d="M3 6h13M3 12h13M3 18h8"/><path d="M17 15v6l4-3z" fill="currentColor"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="12" width="7" height="5" rx="1" fill="currentColor"/>',
+  grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>'
 };
 function paintIcons(root = document) {
   $$('i[data-icon]', root).forEach(el => {
@@ -132,15 +143,18 @@ const closeSheets = () => { if (!$('#sheetTheme').hidden) openSheet('theme', fal
 let currentView = 'home', booted = false;
 function show(view) {
   if (view === 'watch' && currentView !== 'watch') state.from = currentView;
+  if (['album', 'artist'].includes(view) && currentView !== view) state.back = currentView;
   currentView = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   if (view !== 'watch') stopWatch();
-  const tab = view === 'browser' ? 'explore' : view === 'watch' ? (['browser', 'explore'].includes(state.from) ? 'explore' : state.from === 'history' ? 'history' : 'home') : view;
+  // las páginas de video, álbum y artista mantienen marcada la sección desde la que se abrieron
+  const base = v => (['watch', 'album', 'artist'].includes(v) ? null : v === 'browser' ? 'explore' : v);
+  const tab = base(view) || (view === 'watch' ? base(state.from) : base(state.back)) || $('.rail button.on')?.dataset.view || 'home';
   $$('.rail button[data-view]').forEach(b => { const on = b.dataset.view === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   window.scrollTo({ top: 0 });
   if (booted) { const h = $('#view-' + view + ' h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else $('#main').focus({ preventScroll: true }); }
   // pinta al instante con lo que ya se conoce y actualiza en segundo plano
-  if (view === 'downloads') { renderJobs(); loadJobs(); }
+  if (view === 'downloads') { renderJobs(); loadJobs(); loadSynced(); }
   if (view === 'library') { renderFiles(); loadFiles(); }
   if (view === 'history') renderHistory();
   if (view === 'browser') fitBrowser();
@@ -173,7 +187,7 @@ const loading = '<div class="empty"><span class="spin"></span><p>Cargando…</p>
 /* ============ inicio: categorías ============ */
 const CATS = [
   { id: 'trend', name: 'Tendencias', icon: 'flame', q: 'tendencias de hoy', title: 'Videos en tendencia' },
-  { id: 'music', name: 'Música', icon: 'music', q: 'música nueva', title: 'Música' },
+  { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music' },
   { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos' },
   { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias' },
   { id: 'fashion', name: 'Moda', icon: 'hanger', q: 'moda tendencias', title: 'Moda' },
@@ -181,10 +195,14 @@ const CATS = [
   { id: 'sports', name: 'Deportes', icon: 'ball', q: 'deportes resumen', title: 'Deportes' }
 ];
 let feedKey = '';
-async function loadFeed(key, q, title) {
+function markFeed(key, title) {
   feedKey = key;
   $$('#cats .cat, #subs .chip-btn').forEach(b => { const on = b.dataset.feed === key; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  $('#feedTitle').textContent = title; $('#feedError').hidden = true; $('#feed').innerHTML = loading;
+  $('#feedTitle').textContent = title; $('#feedError').hidden = true;
+  $('#feed').hidden = key === 'music'; $('#musicHome').hidden = key !== 'music';
+}
+async function loadFeed(key, q, title) {
+  markFeed(key, title); $('#feed').innerHTML = loading;
   try {
     const { results } = await api('/api/search?q=' + encodeURIComponent(q));
     if (feedKey !== key) return;
@@ -208,22 +226,101 @@ function renderSubs() {
 }
 function runFeed(key) {
   if (key.startsWith('sub:')) { const s = getSubs()[+key.slice(4)]; if (s) loadFeed(key, s.name, s.name); return; }
+  if (key === 'music') return loadMusicHome();
   const c = CATS.find(x => x.id === key); if (c) loadFeed(c.id, c.q, c.title);
 }
 
-/* ============ búsqueda ============ */
-let searchSeq = 0;
-async function search(q) {
-  const seq = ++searchSeq, err = $('#searchError'); err.hidden = true;
-  show('explore');
-  $('#searchTitle').textContent = 'Resultados para «' + q + '»'; $('#searchHint').hidden = true;
-  $('#searchResults').innerHTML = loading;
+/* ============ YouTube Music: canciones, álbumes y artistas ============ */
+const artistsOf = s => (s.artists || []).join(', ');
+// fila de canción: portada, título, artistas · álbum, duración y descarga rápida del audio
+function songRows(name, items, numbered) {
+  lists[name] = items;
+  return items.map((s, i) => `
+    <div class="track">
+      <button class="tr-main" data-song="${name}:${i}" aria-label="Ver ${esc(s.title)}">
+        ${numbered ? `<span class="tr-n">${i + 1}</span>` : `<span class="tr-cover">${s.thumbnail ? `<img src="${esc(s.thumbnail)}" alt="" loading="lazy">` : ic('music')}</span>`}
+        <span class="txt"><span class="t">${esc(s.title)}</span><span class="m">${esc([artistsOf(s), !numbered && s.album ? s.album.name : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="tr-dur">${fmtDur(s.duration)}</span>
+      </button>
+      <button class="round-btn ghost" data-qdl="${name}:${i}" aria-label="Descargar el audio de ${esc(s.title)}" title="Descargar audio">${ic('download')}</button>
+    </div>`).join('');
+}
+const albumCards = (name, items) => { lists[name] = items; return items.map((a, i) => `
+  <button class="acard" data-album="${name}:${i}"><span class="acover">${a.thumbnail ? `<img src="${esc(a.thumbnail)}" alt="" loading="lazy">` : ic('disc')}</span>
+    <span class="t">${esc(a.title)}</span><span class="m">${esc([a.artist, a.year].filter(Boolean).join(' · '))}</span></button>`).join(''); };
+const artistCards = (name, items) => { lists[name] = items; return items.map((a, i) => `
+  <button class="acard artist" data-artist="${name}:${i}"><span class="acover">${a.thumbnail ? `<img src="${esc(a.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ic('user')}</span>
+    <span class="t">${esc(a.name)}</span>${a.subscribers ? `<span class="m">${esc(a.subscribers)}</span>` : ''}</button>`).join(''); };
+const songToWatch = s => ({ url: s.url, id: s.id, title: s.title, channel: artistsOf(s), thumbnail: s.thumbnail, duration: s.duration });
+
+async function loadMusicHome() {
+  markFeed('music', 'Novedades de YouTube Music');
+  const box = $('#musicHome'); box.innerHTML = loading;
   try {
-    const { results } = await api('/api/search?q=' + encodeURIComponent(q));
+    const e = await api('/api/music/explore');
+    if (feedKey !== 'music') return;
+    box.innerHTML =
+      (e.albums.length ? `<h2 class="sub-title">Álbumes y sencillos nuevos</h2><div class="agrid">${albumCards('mAlbums', e.albums)}</div>` : '') +
+      (e.trending.length ? `<h2 class="sub-title">Canciones en tendencia</h2><div class="tracks cols">${songRows('mTrend', e.trending)}</div>` : '') +
+      (e.videos.length ? `<h2 class="sub-title">Videos musicales nuevos</h2><div class="vgrid">${cards('mVideos', e.videos.map(songToWatch))}</div>` : '');
+    paintIcons(box);
+  } catch (err) { if (feedKey !== 'music') return; box.innerHTML = ''; $('#feedError').textContent = err.message; $('#feedError').hidden = false; }
+}
+
+async function openAlbum(id) {
+  show('album');
+  $('#alTitle').textContent = 'Cargando…'; $('#alSub').textContent = ''; $('#alCover').removeAttribute('src'); $('#alTracks').innerHTML = loading;
+  try {
+    const a = await api('/api/music/album/' + encodeURIComponent(id));
+    state.album = a;
+    $('#alTitle').textContent = a.title; $('#alCover').src = a.thumbnail;
+    const total = a.tracks.reduce((t, s) => t + s.duration, 0);
+    $('#alSub').textContent = [a.artist, a.year, a.tracks.length + ' canciones', total ? Math.round(total / 60) + ' min' : ''].filter(Boolean).join(' · ');
+    $('#alTracks').innerHTML = songRows('album', a.tracks, true); renderAlbumFmt(); paintIcons($('#view-album'));
+  } catch (e) { $('#alTitle').textContent = 'No se pudo abrir el álbum'; $('#alTracks').innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+function renderAlbumFmt() {
+  $('#alFmt').innerHTML = AUDIO_FMTS.map(f => `<button class="chip-btn ${f === state.af ? 'on' : ''}" data-alfmt="${f}" aria-pressed="${f === state.af}">${fmtName(f)}</button>`).join('');
+}
+async function openArtist(id) {
+  show('artist');
+  $('#arName').textContent = 'Cargando…'; $('#arSub').textContent = ''; $('#arCover').removeAttribute('src'); $('#arSongs').innerHTML = loading; $('#arAlbums').innerHTML = '';
+  try {
+    const a = await api('/api/music/artist/' + encodeURIComponent(id));
+    $('#arName').textContent = a.name; $('#arCover').src = a.thumbnail; $('#arSub').textContent = a.subscribers;
+    $('#arSongs').innerHTML = songRows('artistSongs', a.songs) || '<p class="muted">Sin canciones.</p>';
+    $('#arAlbums').innerHTML = albumCards('artistAlbums', a.albums); paintIcons($('#view-artist'));
+  } catch (e) { $('#arName').textContent = 'No se pudo abrir el artista'; $('#arSongs').innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+// Descarga directa del audio de canciones de YouTube Music, con el formato y las opciones guardados.
+async function quickAudio(songs, label) {
+  const o = dlOpts();
+  const body = { kind: 'audio', format: state.af, quality: state.aq, cover: o.cover, lyrics: o.lyrics, sponsor: false,
+    items: songs.map(s => ({ url: s.url, title: [artistsOf(s), s.title].filter(Boolean).join(' - '), thumbnail: s.thumbnail })) };
+  try {
+    await api('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    toast((label || (songs.length === 1 ? songs[0].title : songs.length + ' canciones')) + ': descarga en ' + fmtName(state.af) + ' iniciada'); loadJobs();
+  } catch (e) { toast(e.message); }
+}
+
+/* ============ búsqueda ============ */
+// Pestañas: Videos (YouTube) o Canciones, Álbumes y Artistas (YouTube Music).
+let searchSeq = 0, lastQuery = '';
+async function search(q, type) {
+  type = type || state.stype || 'video'; state.stype = type; lastQuery = q;
+  const seq = ++searchSeq, err = $('#searchError'), box = $('#searchResults'); err.hidden = true;
+  show('explore');
+  $('#searchTitle').textContent = 'Resultados para «' + q + '»'; $('#searchHint').hidden = true; $('#searchTabs').hidden = false;
+  $$('#searchTabs .chip-btn').forEach(b => { const on = b.dataset.st === type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  box.className = type === 'video' ? 'vgrid' : type === 'song' ? 'tracks' : 'agrid';
+  box.innerHTML = loading;
+  try {
+    const { results } = await api((type === 'video' ? '/api/search?q=' : '/api/music/search?type=' + type + '&q=') + encodeURIComponent(q));
     if (seq !== searchSeq) return;
-    $('#searchResults').innerHTML = results.length ? cards('search', results) : '<div class="empty"><p>No encontramos resultados.</p></div>';
-    paintIcons($('#searchResults'));
-  } catch (e) { if (seq !== searchSeq) return; $('#searchResults').innerHTML = ''; err.textContent = e.message; err.hidden = false; }
+    box.innerHTML = !results.length ? '<div class="empty"><p>No encontramos resultados.</p></div>'
+      : type === 'video' ? cards('search', results) : type === 'song' ? songRows('search', results) : type === 'album' ? albumCards('search', results) : artistCards('search', results);
+    paintIcons(box);
+  } catch (e) { if (seq !== searchSeq) return; box.innerHTML = ''; err.textContent = e.message; err.hidden = false; }
 }
 function submitBar(v) {
   v = String(v || '').trim(); if (!v) return;
@@ -285,8 +382,10 @@ async function loadInfo(r) {
     $('#wMeta').textContent = meta; $('#wDesc').innerHTML = linkify(info.description);
     $('#descBox').hidden = !meta && !info.description; collapseDesc(true);
     state.kind = info.heights.length || info.hasVideo ? state.kind : 'audio';
+    state.match = null;
     pickDefaults(); renderOptions();
     $('#dlState').innerHTML = ''; $('#dlBody').hidden = false;
+    findAlbumVersion(info, r);
   } catch (e) {
     if (wCur !== r) return;
     if (!r.title) { $('#wTitle').textContent = 'No se pudo abrir el enlace'; showPoster('', ''); }
@@ -337,7 +436,24 @@ async function loadRelated(r) {
 }
 
 /* ============ opciones de descarga ============ */
-const VIDEO_FMTS = ['mp4', 'webm', 'mkv'], AUDIO_FMTS = ['mp3', 'm4a', 'opus', 'wav'], AUDIO_Q = [128, 192, 256, 320];
+const VIDEO_FMTS = ['mp4', 'webm', 'mkv'], AUDIO_FMTS = ['mp3', 'm4a', 'opus', 'wav', 'original'], AUDIO_Q = [128, 192, 256, 320];
+const fmtName = f => (f === 'original' ? 'Original' : f.toUpperCase());
+// portada, letra y SponsorBlock: se recuerda lo último que elegiste
+const dlOpts = () => ({ cover: true, lyrics: true, sponsor: false, album: true, ...store.get('dlopts', {}) });
+function saveOpt(k, v) { store.set('dlopts', { ...dlOpts(), [k]: v }); }
+
+// Si el video es un videoclip, busca su grabación de álbum en YouTube Music (sin intros ni escenas, con artista y álbum).
+async function findAlbumVersion(info, r) {
+  if (!ytId(info.url) || info.playlistOnly || /music\.youtube\.com/.test(info.url)) return;
+  try {
+    const { song } = await api('/api/music/match?' + new URLSearchParams({ title: info.title, channel: info.channel, duration: info.duration || 0 }));
+    if (wCur !== r || !song || song.id === info.id) return;
+    state.match = song;
+    $('#amCover').src = song.thumbnail; $('#amTitle').textContent = 'Versión de álbum: ' + song.title;
+    $('#amSub').textContent = [artistsOf(song), song.album && song.album.name, fmtDur(song.duration)].filter(Boolean).join(' · ');
+    renderOptions();
+  } catch { /* sin YouTube Music: se descarga el video tal cual */ }
+}
 function pickDefaults() {
   const hs = state.info.heights;
   if (hs.length) state.vq = hs.filter(h => h <= 720).pop() || hs[0];
@@ -351,7 +467,11 @@ function renderOptions() {
   $('#tabVideo').disabled = !(i.heights.length || i.hasVideo);
 
   const fmts = video ? VIDEO_FMTS : AUDIO_FMTS, cur = video ? state.vf : state.af;
-  $('#fmtChips').innerHTML = fmts.map(f => `<button class="chip-btn ${f === cur ? 'on' : ''}" data-fmt="${f}" aria-pressed="${f === cur}">${f.toUpperCase()}</button>`).join('');
+  $('#fmtChips').innerHTML = fmts.map(f => `<button class="chip-btn ${f === cur ? 'on' : ''}" data-fmt="${f}" aria-pressed="${f === cur}">${fmtName(f)}</button>`).join('');
+  const o = dlOpts();
+  $('#optCover').checked = o.cover; $('#optLyrics').checked = o.lyrics; $('#optSponsor').checked = o.sponsor; $('#optAlbum').checked = o.album;
+  $('#optLyricsRow').hidden = video; $('#optSponsorRow').hidden = !ytId(i.url);
+  $('#albumBox').hidden = video || !state.match;
 
   const qs = $('#qualityTiles'); $('#qualityLabel').textContent = video ? 'Calidad' : 'Calidad del audio';
   if (video && !i.heights.length) {
@@ -361,11 +481,13 @@ function renderOptions() {
     qs.innerHTML = shown.map(h => `<button class="tile ${h === state.vq ? 'on' : ''}" data-q="${h}" aria-pressed="${h === state.vq}">${hLabel(h)}<small>${i.sizes[h] ? '≈ ' + fmtSize(i.sizes[h]) : '&nbsp;'}</small></button>`).join('');
   } else if (state.af === 'wav') {
     qs.innerHTML = '<button class="tile on" disabled style="grid-column:1/-1">Sin pérdida<small>El WAV no usa tasa de bits</small></button>';
+  } else if (state.af === 'original') {
+    qs.innerHTML = '<button class="tile on" disabled style="grid-column:1/-1">Sin recomprimir<small>El audio del sitio tal cual (en YouTube, Opus o AAC): la mejor calidad posible</small></button>';
   } else {
     qs.innerHTML = AUDIO_Q.map(k => `<button class="tile ${k === state.aq ? 'on' : ''}" data-q="${k}" aria-pressed="${k === state.aq}">${k} kbps<small>${i.duration ? '≈ ' + fmtSize(i.duration * k * 125) : '&nbsp;'}</small></button>`).join('');
   }
-  const q = video ? hLabel(state.vq) : (state.af === 'wav' ? 'sin pérdida' : state.aq + ' kbps');
-  $('#ctaText').textContent = `Descargar ${(video ? state.vf : state.af).toUpperCase()} · ${q}`;
+  const q = video ? hLabel(state.vq) : (state.af === 'wav' ? 'sin pérdida' : state.af === 'original' ? 'sin recomprimir' : state.aq + ' kbps');
+  $('#ctaText').textContent = `Descargar ${fmtName(video ? state.vf : state.af)} · ${q}`;
   const pl = i.playlist;
   $('#plBox').hidden = !pl; $('#btnDownload').hidden = !!i.playlistOnly;
   if (pl) {
@@ -376,14 +498,37 @@ function renderOptions() {
 }
 
 async function startDownload(all) {
-  const i = state.info, video = state.kind === 'video', btn = $(all === true ? '#btnDownloadAll' : '#btnDownload');
-  const opts = { kind: state.kind, format: video ? state.vf : state.af, quality: video ? state.vq : state.aq };
-  const what = all === true ? { items: i.playlist.entries.map(e => ({ url: e.url, title: e.title, thumbnail: e.thumbnail })) } : { url: i.url, title: i.title, thumbnail: i.thumbnail };
+  const i = state.info, video = state.kind === 'video', btn = $(all === true ? '#btnDownloadAll' : '#btnDownload'), o = dlOpts();
+  const opts = { kind: state.kind, format: video ? state.vf : state.af, quality: video ? state.vq : state.aq, cover: o.cover, lyrics: o.lyrics, sponsor: o.sponsor && !!ytId(i.url) };
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   btn.disabled = true;
   try {
-    await api('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...opts, ...what }) });
+    if (all === true && $('#optSync').checked) {   // la lista queda vigilada: el servidor baja lo que falte ahora y lo nuevo después
+      const r = await post('/api/synced', { ...opts, url: 'https://www.youtube.com/playlist?list=' + i.playlist.id, title: i.playlist.title });
+      toast('Lista guardada: ' + r.added + ' descargas en cola · la verás en Descargas'); loadJobs(); loadSynced();
+      return;
+    }
+    const m = !video && o.album && state.match;   // versión de álbum en lugar del videoclip
+    const what = all === true ? { items: i.playlist.entries.map(e => ({ url: e.url, title: e.title, thumbnail: e.thumbnail })) }
+      : m ? { url: m.url, title: [artistsOf(m), m.title].join(' - '), thumbnail: m.thumbnail } : { url: i.url, title: i.title, thumbnail: i.thumbnail };
+    await post('/api/download', { ...opts, ...what });
     toast(all === true ? what.items.length + ' descargas en cola · míralas en Descargas' : 'Descarga iniciada · mírala en Descargas'); loadJobs();
   } catch (e) { toast(e.message); } finally { btn.disabled = false; }
+}
+
+/* ============ listas que se mantienen descargadas ============ */
+async function loadSynced() {
+  let list = [];
+  try { list = await api('/api/synced'); } catch { return; }
+  $('#syncBox').hidden = !list.length;
+  $('#syncList').innerHTML = list.map(s => `
+    <div class="item" data-sync="${esc(s.id)}">
+      <span class="thumb">${ic('queue')}</span>
+      <span class="txt"><span class="t">${esc(s.title)}</span><span class="m">${s.done} de ${s.count} descargadas · ${fmtName(s.format)}${s.lastSync ? ' · revisada ' + new Date(s.lastSync).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : ''}${s.error ? ' · ' + esc(s.error) : ''}</span></span>
+      <button class="btn outline" data-act="sync-run">Revisar ahora</button>
+      <button class="round-btn ghost" data-act="sync-del" aria-label="Dejar de mantener ${esc(s.title)}" title="Dejar de mantener descargada">${ic('close')}</button>
+    </div>`).join('');
+  paintIcons($('#syncList'));
 }
 
 /* ============ descargas ============ */
@@ -407,13 +552,13 @@ function renderJobs() {
   $('#jobEmpty').hidden = jobs.length > 0;
   $('#jobList').innerHTML = jobs.map(j => {
     const active = ACTIVE.includes(j.status);
-    const q = j.kind === 'audio' ? (j.format === 'wav' ? '' : ' · ' + j.quality + ' kbps') : ' · ' + (j.quality === 'best' ? 'máxima' : hLabel(j.quality));
+    const q = j.kind === 'audio' ? (['wav', 'original'].includes(j.format) ? '' : ' · ' + j.quality + ' kbps') : ' · ' + (j.quality === 'best' ? 'máxima' : hLabel(j.quality));
     const pct = j.status === 'converting' ? 100 : Math.round(j.percent);
     const extra = j.status === 'downloading' ? [j.speed, j.eta ? 'quedan ' + j.eta : ''].filter(Boolean).join(' · ') : '';
     return `<div class="item job ${j.status === 'error' ? 'err' : ''}" data-job="${j.id}">
       <div class="head">
         <span class="thumb">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" loading="lazy">` : ic(j.kind === 'audio' ? 'music' : 'video')}</span>
-        <span class="txt"><span class="t">${esc(j.title)}</span><span class="m">${j.format.toUpperCase()}${q}</span></span>
+        <span class="txt"><span class="t">${esc(j.title)}</span><span class="m">${fmtName(j.format)}${q}</span></span>
       </div>
       ${j.status === 'error' ? `<p class="error">${esc(j.error || 'La descarga falló.')}</p>` : `
       <div><div class="progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${j.status === 'done' ? 100 : pct}%"></div></div>
@@ -432,28 +577,30 @@ function renderJobs() {
 async function loadFiles() {
   try { state.files = await api('/api/files'); renderFiles(); } catch { /* sin servidor */ }
 }
+// portada de un archivo: la guardada junto a él, o la miniatura del sitio
+const coverOf = f => (f.cover ? '/files/' + encodeURIComponent(f.cover) : f.thumbnail || '');
+const libList = () => state.files.filter(f => state.filter === 'all' || f.kind === state.filter);
 function renderFiles() {
-  const all = state.files, list = all.filter(f => state.filter === 'all' || f.kind === state.filter);
+  const all = state.files, list = libList();
   $('#libEmpty').hidden = all.length > 0;
   $('#libInfo').textContent = all.length ? `${all.length} archivo${all.length === 1 ? '' : 's'} · ${fmtSize(all.reduce((s, f) => s + f.size, 0))}` : '';
-  $('#libList').innerHTML = list.map(f => `
-    <div class="item file" data-file="${esc(f.name)}">
-      <span class="thumb">${ic(f.kind === 'audio' ? 'music' : 'video')}</span>
-      <span class="txt"><span class="t">${esc(cleanName(f.name))}</span><span class="m">${f.ext.toUpperCase()} · ${fmtSize(f.size)} · ${new Date(f.mtime).toLocaleDateString('es-ES')}</span></span>
-      <button class="round-btn fill" data-act="play" data-file="${esc(f.name)}" aria-label="Reproducir">${ic('play')}</button>
+  $('#libList').innerHTML = list.map((f, i) => `
+    <div class="item file ${window.player && window.player.current === f.name ? 'playing' : ''}" data-file="${esc(f.name)}">
+      <button class="thumb lib-cover" data-act="play" data-i="${i}" aria-label="Reproducir ${esc(f.title || cleanName(f.name))}">${coverOf(f) ? `<img src="${esc(coverOf(f))}" alt="" loading="lazy">` : ic(f.kind === 'audio' ? 'music' : 'video')}<span class="lib-play">${ic('play')}</span></button>
+      <span class="txt"><span class="t">${esc(f.title || cleanName(f.name))}</span><span class="m">${esc([f.artist, f.album].filter(Boolean).join(' · '))}${f.artist || f.album ? '<br>' : ''}${f.ext.toUpperCase()} · ${fmtSize(f.size)} · ${new Date(f.mtime).toLocaleDateString('es-ES')}${f.lyrics ? ' · con letra' : ''}</span></span>
+      <button class="round-btn fill" data-act="play" data-i="${i}" aria-label="Reproducir">${ic('play')}</button>
       <a class="round-btn" href="/files/${encodeURIComponent(f.name)}?dl=1" download aria-label="Guardar">${ic('download')}</a>
       <button class="round-btn ghost" data-act="delete" data-file="${esc(f.name)}" aria-label="Eliminar">${ic('trash')}</button>
     </div>`).join('');
   paintIcons($('#libList'));
 }
+// Reproducir desde Descargas (un solo archivo) o desde la Biblioteca (la lista visible queda como cola).
 function play(name) {
-  const f = state.files.find(x => x.name === name), kind = f ? f.kind : (/\.(mp3|m4a|opus|wav|ogg|aac|flac)$/i.test(name) ? 'audio' : 'video');
-  const src = '/files/' + encodeURIComponent(name);
-  $('#playerTitle').textContent = cleanName(name);
-  $('#playerBody').innerHTML = kind === 'audio' ? `<div class="cover">${ic('music')}</div><audio controls autoplay src="${src}"></audio>` : `<video controls autoplay playsinline src="${src}"></video>`;
-  paintIcons($('#playerBody')); $('#player').hidden = false; $('#btnClosePlayer').focus();
+  const list = libList(), i = list.findIndex(f => f.name === name);
+  if (i >= 0) return player.playList(list, i);
+  const f = state.files.find(x => x.name === name) || { name, title: cleanName(name), kind: /\.(mp3|m4a|opus|wav|ogg|aac|flac)$/i.test(name) ? 'audio' : 'video', artist: '' };
+  player.playList([f], 0);
 }
-function closePlayer() { $('#playerBody').innerHTML = ''; $('#player').hidden = true; }
 
 /* ============ reproductor propio (YouTube IFrame Player API, sin la interfaz de YouTube) ============ */
 let yt = null, ytReady = null, wTimer = 0, wDur = 0, wVid = '';
@@ -491,7 +638,7 @@ function showPoster(src, msg) {
 }
 async function playYouTube(id, duration) {
   if (wVid === id) return;
-  wVid = id; $('#wp').classList.remove('poster'); $('#ytHost').hidden = false; $('#wpPoster').hidden = true;
+  wVid = id; if (window.player) player.pause();   // no dos cosas sonando a la vez $('#wp').classList.remove('poster'); $('#ytHost').hidden = false; $('#wpPoster').hidden = true;
   wState('<span class="spin"></span>Cargando…'); $('#wpSeek').value = 0; $('#wpTime').textContent = '0:00 / ' + fmtClock(duration);
   try { await loadYT(); } catch (e) { return wState('No se pudo conectar con YouTube. Revisa tu conexión o descarga el video para verlo desde la biblioteca.'); }
   if (wVid !== id) return;
@@ -681,6 +828,14 @@ document.addEventListener('click', async ev => {
   if (t.dataset.view) return show(t.dataset.view);
   if (t.dataset.watch) { const [name, i] = t.dataset.watch.split(':'), r = lists[name][+i]; if (r) return openWatch(r, currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.feed) return runFeed(t.dataset.feed);
+  const item = attr => { const [name, i] = t.dataset[attr].split(':'); return (lists[name] || [])[+i]; };
+  if (t.dataset.song) { const s = item('song'); if (s) return openWatch(songToWatch(s), currentView === 'watch' ? undefined : currentView); }
+  if (t.dataset.qdl) { const s = item('qdl'); if (s) return quickAudio([s]); }
+  if (t.dataset.album) { const a = item('album'); if (a) return openAlbum(a.id); }
+  if (t.dataset.artist) { const a = item('artist'); if (a) return openArtist(a.id); }
+  if (t.dataset.st) return lastQuery && search(lastQuery, t.dataset.st);
+  if (t.dataset.alfmt) { state.af = t.dataset.alfmt; return renderAlbumFmt(); }
+  if (t.dataset.back !== undefined) return show(state.back && !['album', 'artist'].includes(state.back) ? state.back : 'home');
   if (t.dataset.fmt) { state[state.kind === 'video' ? 'vf' : 'af'] = t.dataset.fmt; return renderOptions(); }
   if (t.dataset.q) { state[state.kind === 'video' ? 'vq' : 'aq'] = Number(t.dataset.q); return renderOptions(); }
   if (t.dataset.theme) { theme.id = t.dataset.theme; theme.accent = null; applyTheme(); return renderThemeSheet(); }
@@ -688,7 +843,15 @@ document.addEventListener('click', async ev => {
   if (t.dataset.f) { state.filter = t.dataset.f; $$('#libFilters .chip-btn').forEach(b => b.classList.toggle('on', b === t)); return renderFiles(); }
   if (t.dataset.h) { state.hist = t.dataset.h; return renderHistory(); }
   const act = t.dataset.act;
-  if (act === 'play') return play(t.dataset.file);
+  if (act === 'play') return t.dataset.i !== undefined ? player.playList(libList(), +t.dataset.i) : play(t.dataset.file);
+  if (act === 'sync-run' || act === 'sync-del') {
+    const id = t.closest('[data-sync]').dataset.sync;
+    try {
+      if (act === 'sync-del') { await api('/api/synced/' + id, { method: 'DELETE' }); toast('La lista ya no se mantendrá descargada (lo bajado se queda)'); }
+      else { t.disabled = true; const r = await api('/api/synced/' + id + '/run', { method: 'POST' }); toast(r.added ? r.added + ' canciones nuevas en cola' : 'La lista ya estaba al día'); loadJobs(); }
+    } catch (e) { toast(e.message); }
+    return loadSynced();
+  }
   if (act === 'delete') {
     if (!confirm('¿Eliminar este archivo del disco?')) return;
     try { await api('/api/files/' + encodeURIComponent(t.dataset.file), { method: 'DELETE' }); toast('Archivo eliminado'); loadFiles(); } catch (e) { toast(e.message); }
@@ -710,12 +873,13 @@ $('#btnAccount').addEventListener('click', () => openSheet('account', true));
 $('#btnCloseTheme').addEventListener('click', () => openSheet('theme', false));
 $('#btnCloseAccount').addEventListener('click', () => openSheet('account', false));
 $('#overlay').addEventListener('click', closeSheets);
-$('#btnClosePlayer').addEventListener('click', closePlayer);
-$('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (!$('#player').hidden) closePlayer(); else closeSheets(); }
+  if (e.key === 'Escape') { if (!$('#np').hidden) player.collapse(); else closeSheets(); }
   else if (e.key === '/' && !e.target.matches('input, textarea')) { e.preventDefault(); $('#inpSearch').focus(); }
 });
+// opciones de descarga: se guardan al cambiarlas
+[['#optCover', 'cover'], ['#optLyrics', 'lyrics'], ['#optSponsor', 'sponsor'], ['#optAlbum', 'album']].forEach(([sel, k]) => $(sel).addEventListener('change', e => { saveOpt(k, e.target.checked); if (k === 'album') renderOptions(); }));
+$('#btnAlbumDl').addEventListener('click', () => { const a = state.album; if (a) quickAudio(a.tracks, 'Álbum «' + a.title + '» (' + a.tracks.length + ' canciones)'); });
 
 // navegador integrado
 $('#brBack').addEventListener('click', () => wv && wv.canGoBack() && wv.goBack());

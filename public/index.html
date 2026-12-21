@@ -53,6 +53,7 @@
         <h1 class="feed-title" id="feedTitle">Videos en tendencia</h1>
         <p class="error" id="feedError" role="alert" hidden></p>
         <div id="feed" class="vgrid"></div>
+        <div id="musicHome" class="music-home" hidden></div>
       </section>
     </section>
 
@@ -61,6 +62,9 @@
       <section class="panel">
         <h1 class="feed-title" id="searchTitle">Explorar</h1>
         <p class="muted" id="searchHint">Escribe arriba lo que quieras ver o pega el enlace de un video.</p>
+        <div class="filters" id="searchTabs" role="group" aria-label="Qué buscar" hidden>
+          <button class="chip-btn on" data-st="video">Videos</button><button class="chip-btn" data-st="song">Canciones</button><button class="chip-btn" data-st="album">Álbumes</button><button class="chip-btn" data-st="artist">Artistas</button>
+        </div>
         <p class="error" id="searchError" role="alert" hidden></p>
         <div id="searchResults" class="vgrid"></div>
       </section>
@@ -116,10 +120,21 @@
               </div>
               <div class="group"><span class="label">Formato</span><div id="fmtChips" class="chips"></div></div>
               <div class="group" id="qualityGroup"><span class="label" id="qualityLabel">Calidad</span><div id="qualityTiles" class="tiles"></div></div>
+              <div class="album-match" id="albumBox" hidden>
+                <img id="amCover" alt="">
+                <span class="am-txt"><b id="amTitle"></b><small class="muted" id="amSub"></small></span>
+                <label class="switch"><input type="checkbox" id="optAlbum" checked><span>Descargar la versión de álbum</span></label>
+              </div>
+              <div class="opts" id="dlOpts">
+                <label class="switch"><input type="checkbox" id="optCover"><span>Portada y datos de la canción dentro del archivo</span></label>
+                <label class="switch" id="optLyricsRow"><input type="checkbox" id="optLyrics"><span>Guardar la letra (.lrc)</span></label>
+                <label class="switch" id="optSponsorRow"><input type="checkbox" id="optSponsor"><span>Quitar patrocinios y partes sin música (SponsorBlock)</span></label>
+              </div>
               <p class="muted small" id="optNote"></p>
               <button class="btn primary big-btn" id="btnDownload"><i data-icon="download"></i><span id="ctaText">Descargar</span></button>
               <div class="group" id="plBox" hidden>
                 <p class="muted small" id="plText"></p>
+                <label class="switch"><input type="checkbox" id="optSync"><span>Mantener la lista descargada: baja sola las canciones que se añadan</span></label>
                 <button class="btn secondary big-btn" id="btnDownloadAll"><i data-icon="download"></i><span id="plCta">Descargar la lista</span></button>
               </div>
             </div>
@@ -135,6 +150,41 @@
           <div id="wRelated" class="rel"></div>
         </aside>
       </div>
+    </section>
+
+    <!-- ÁLBUM -->
+    <section id="view-album" class="view" aria-label="Álbum">
+      <section class="panel">
+        <button class="pill back-pill" data-back><i data-icon="back"></i>Volver</button>
+        <div class="hero-head">
+          <img class="hero-cover" id="alCover" alt="">
+          <div class="hero-txt">
+            <span class="label">Álbum</span>
+            <h1 class="feed-title" id="alTitle"></h1>
+            <p class="muted" id="alSub"></p>
+            <div class="hero-actions">
+              <div class="chips" id="alFmt" role="group" aria-label="Formato"></div>
+              <button class="btn primary" id="btnAlbumDl"><i data-icon="download"></i>Descargar el álbum</button>
+            </div>
+          </div>
+        </div>
+        <div id="alTracks" class="tracks"></div>
+      </section>
+    </section>
+
+    <!-- ARTISTA -->
+    <section id="view-artist" class="view" aria-label="Artista">
+      <section class="panel">
+        <button class="pill back-pill" data-back><i data-icon="back"></i>Volver</button>
+        <div class="hero-head">
+          <img class="hero-cover round" id="arCover" alt="">
+          <div class="hero-txt"><span class="label">Artista</span><h1 class="feed-title" id="arName"></h1><p class="muted" id="arSub"></p></div>
+        </div>
+        <h2 class="sub-title">Canciones populares</h2>
+        <div id="arSongs" class="tracks"></div>
+        <h2 class="sub-title">Álbumes y sencillos</h2>
+        <div id="arAlbums" class="agrid"></div>
+      </section>
     </section>
 
     <!-- NAVEGADOR INTEGRADO -->
@@ -166,6 +216,11 @@
         <h1 class="feed-title">Descargas</h1>
         <div id="jobList" class="list"></div>
         <div id="jobEmpty" class="empty" hidden><i data-icon="download"></i><p>No hay descargas todavía.</p><button class="btn primary" data-go="home">Buscar videos</button></div>
+        <div id="syncBox" hidden>
+          <h2 class="sub-title">Listas que se mantienen descargadas</h2>
+          <p class="muted small">Tonea las revisa al abrirse y cada 6 horas, y baja solo las canciones nuevas.</p>
+          <div id="syncList" class="list"></div>
+        </div>
         <div class="tool-row"><span class="muted small" id="ytdlpInfo"></span><button class="btn outline" id="btnUpdYtdlp">Buscar actualización de yt-dlp</button></div>
       </section>
     </section>
@@ -216,16 +271,80 @@
   <div id="phoneBody" class="phone"></div>
 </div>
 
-<!-- Reproductor de archivos descargados -->
-<div class="modal" id="player" role="dialog" aria-modal="true" aria-label="Reproductor" hidden>
-  <div class="modal-box">
-    <div class="sheet-head"><h2 id="playerTitle">Reproduciendo</h2><button class="icon-btn" id="btnClosePlayer" aria-label="Cerrar"><i data-icon="close"></i></button></div>
-    <div id="playerBody"></div>
+<!-- Reproductor de la biblioteca: barra abajo y pantalla «Reproduciendo» -->
+<div class="pbar" id="pbar" hidden>
+  <input type="range" class="pb-seek" id="pbSeek" min="0" max="1000" value="0" aria-label="Posición">
+  <div class="pb-row">
+    <button class="pb-song" id="pbOpen" aria-label="Abrir la pantalla de reproducción">
+      <span class="pb-cover" id="pbCover"></span>
+      <span class="pb-txt"><b id="pbTitle"></b><small class="muted" id="pbArtist"></small></span>
+    </button>
+    <div class="pb-ctrls">
+      <button class="pb-btn" data-pc="shuffle" aria-label="Aleatorio" aria-pressed="false"><i data-icon="shuffle"></i></button>
+      <button class="pb-btn" data-pc="prev" aria-label="Anterior"><i data-icon="prev"></i></button>
+      <button class="pb-btn big" data-pc="toggle" aria-label="Reproducir"><i data-icon="play"></i></button>
+      <button class="pb-btn" data-pc="next" aria-label="Siguiente"><i data-icon="next"></i></button>
+      <button class="pb-btn" data-pc="repeat" aria-label="Repetir: no" aria-pressed="false"><i data-icon="repeat"></i></button>
+    </div>
+    <div class="pb-side">
+      <span class="pb-time" id="pbTime">0:00 / 0:00</span>
+      <button class="pb-btn" data-pc="lyrics" aria-label="Letra"><i data-icon="lyrics"></i></button>
+      <button class="pb-btn" data-pc="queue" aria-label="Cola"><i data-icon="queue"></i></button>
+      <button class="pb-btn" data-pc="mute" aria-label="Silenciar"><i data-icon="volume"></i></button>
+      <input type="range" id="pbVol" min="0" max="100" value="80" aria-label="Volumen">
+      <button class="pb-btn" data-pc="mini" id="pbMini" aria-label="Mini reproductor" title="Mini reproductor (Ctrl+M)" hidden><i data-icon="mini"></i></button>
+      <button class="pb-btn" data-pc="close" aria-label="Cerrar el reproductor"><i data-icon="close"></i></button>
+    </div>
+  </div>
+</div>
+
+<div class="np" id="np" role="dialog" aria-modal="true" aria-label="Reproduciendo" hidden>
+  <div class="np-bg" id="npBg" aria-hidden="true"></div>
+  <div class="np-head">
+    <button class="icon-btn" data-pc="collapse" aria-label="Cerrar la pantalla de reproducción"><i data-icon="down"></i></button>
+    <span class="label">Reproduciendo</span>
+    <span class="grow"></span>
+  </div>
+  <div class="np-body">
+    <div class="np-stage">
+      <div class="np-art" id="npArt"></div>
+      <video id="media" playsinline preload="auto"></video>
+      <div class="np-meta"><h2 id="npTitle"></h2><p class="muted" id="npArtist"></p></div>
+      <input type="range" class="pb-seek" id="npSeek" min="0" max="1000" value="0" aria-label="Posición">
+      <div class="np-times"><span id="npCur">0:00</span><span id="npDur">0:00</span></div>
+      <div class="np-ctrls">
+        <button class="pb-btn" data-pc="shuffle" aria-label="Aleatorio" aria-pressed="false"><i data-icon="shuffle"></i></button>
+        <button class="pb-btn" data-pc="prev" aria-label="Anterior"><i data-icon="prev"></i></button>
+        <button class="pb-btn big" data-pc="toggle" aria-label="Reproducir"><i data-icon="play"></i></button>
+        <button class="pb-btn" data-pc="next" aria-label="Siguiente"><i data-icon="next"></i></button>
+        <button class="pb-btn" data-pc="repeat" aria-label="Repetir: no" aria-pressed="false"><i data-icon="repeat"></i></button>
+      </div>
+    </div>
+    <div class="np-side">
+      <div class="np-tabs" role="tablist">
+        <button role="tab" data-npt="lyrics" class="on" aria-selected="true">Letra</button>
+        <button role="tab" data-npt="queue" aria-selected="false">Cola</button>
+        <button role="tab" data-npt="sound" aria-selected="false">Sonido</button>
+      </div>
+      <div class="np-pane" id="npLyrics"></div>
+      <div class="np-pane" id="npQueue" hidden></div>
+      <div class="np-pane" id="npSound" hidden>
+        <div class="group"><span class="label">Velocidad: <b id="spdVal">1×</b></span>
+          <input type="range" id="spd" min="0.5" max="2" step="0.05" value="1" aria-label="Velocidad">
+          <label class="switch"><input type="checkbox" id="keepPitch" checked><span>Mantener el tono al cambiar la velocidad</span></label></div>
+        <div class="group"><span class="label">Ecualizador</span>
+          <div class="chips" id="eqPresets"></div>
+          <div class="eq" id="eq"></div></div>
+        <label class="switch"><input type="checkbox" id="normOn"><span>Igualar el volumen entre canciones</span></label>
+        <div class="group"><span class="label">Temporizador para dormir <b id="sleepLeft"></b></span><div class="chips" id="sleepChips"></div></div>
+      </div>
+    </div>
   </div>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
+<script src="player.js"></script>
 <script>if("serviceWorker"in navigator&&location.protocol!=="file:")addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
 </body>
 </html>

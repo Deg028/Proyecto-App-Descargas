@@ -1,5 +1,5 @@
 // Service worker mínimo: guarda la interfaz para que Tonea abra al instante y se pueda instalar. Las llamadas a /api y /files siempre van a la red.
-const V = 'tonea-v1', SHELL = ['/', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
+const V = 'tonea-v2', SHELL = ['/', '/style.css', '/app.js', '/player.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
