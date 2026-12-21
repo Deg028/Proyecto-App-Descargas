@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const os = require('os');
 const QR = require('qrcode');
 const ytm = require('./music');
-const { findLyrics, romanize } = require('./lyrics');
+const { findLyrics, romanize, setSubtitleSource } = require('./lyrics');
 
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
@@ -238,6 +238,15 @@ const spawnYtdlp = args => {
   p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');   // sin partir caracteres entre trozos
   return p;
 };
+// Subtítulos que el autor subió a un video de YouTube (la letra con tiempos cuando LRCLib no la tiene).
+setSubtitleSource(id => new Promise(resolve => {
+  if (!/^[\w-]{11}$/.test(id)) return resolve(null);
+  const p = spawnYtdlp(['-J', '--skip-download', '--no-warnings', '--no-playlist', 'https://www.youtube.com/watch?v=' + id]);
+  let out = ''; p.stdout.on('data', d => { out += d; });
+  const t = setTimeout(() => p.kill(), 60000);
+  p.on('error', () => resolve(null));
+  p.on('close', () => { clearTimeout(t); try { const i = JSON.parse(out); resolve({ language: i.language || '', subtitles: i.subtitles || {} }); } catch { resolve(null); } });
+}));
 
 function ytdlpVersion() {
   if (!fs.existsSync(YTDLP)) return '';
@@ -478,7 +487,7 @@ app.get('/api/music/match', async (req, res) => {
 // Letra de un archivo de la biblioteca (.lrc guardado o se busca y se guarda) o de una canción cualquiera.
 // Si la letra guardada no tiene tiempos, se busca otra vez la sincronizada (una vez por archivo cada vez que se abre Tonea).
 const relooked = new Set();
-// Añade el romaji si la letra está en japonés ({ roman: { "línea": "romaji" } }).
+// Añade la pronunciación si la letra está en japonés, coreano o chino ({ roman: { "línea": "romaji" } }).
 async function withRoman(l) {
   if (!l || !(l.synced || l.plain)) return l || { synced: '', plain: '', source: '' };
   try { return { ...l, roman: await romanize(l.synced || l.plain) }; } catch (e) { console.warn('romaji:', e.message); return l; }
