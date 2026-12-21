@@ -245,7 +245,15 @@ setSubtitleSource(id => new Promise(resolve => {
   let out = ''; p.stdout.on('data', d => { out += d; });
   const t = setTimeout(() => p.kill(), 60000);
   p.on('error', () => resolve(null));
-  p.on('close', () => { clearTimeout(t); try { const i = JSON.parse(out); resolve({ language: i.language || '', description: i.description || '', subtitles: i.subtitles || {} }); } catch { resolve(null); } });
+  p.on('close', () => {
+    clearTimeout(t);
+    try {
+      const i = JSON.parse(out);
+      // De los automáticos solo sirven los del idioma original (los demás son traducciones, sin el tiempo de cada palabra).
+      const automatic = Object.fromEntries(Object.entries(i.automatic_captions || {}).filter(([k]) => k.endsWith('-orig') || (i.language && k === i.language)));
+      resolve({ language: i.language || '', description: i.description || '', subtitles: i.subtitles || {}, automatic });
+    } catch { resolve(null); }
+  });
 }));
 
 function ytdlpVersion() {
@@ -526,8 +534,19 @@ const cleanTitle = n => n.replace(/\.[^.]+$/, '').replace(/\s\[[\w-]{6,}\](\s\([
 function saveLyrics(full, l) {
   const text = l.synced || l.plain;
   if (text) try { fs.writeFileSync(sidecar(full, '.lrc'), text); } catch { /* sin disco */ }
+  markLyricsRetry(full, l.retry);
+}
+// Si YouTube no respondió al buscar o ajustar la letra, se anota en la ficha para que el repaso lo vuelva a intentar.
+function markLyricsRetry(full, retry) {
+  const file = sidecar(full, '.json');
+  if (!fs.existsSync(file)) return;
+  const m = readMeta(full);
+  if (!!m.lyricsRetry === !!retry) return;
+  if (retry) m.lyricsRetry = true; else delete m.lyricsRetry;
+  try { fs.writeFileSync(file, JSON.stringify(m)); } catch { /* sin disco */ }
 }
 
+const SB_REMOVE = 'sponsor,selfpromo,interaction,music_offtopic';
 function buildArgs(job) {
   const tag = job.kind === 'audio' ? (job.format === 'wav' ? 'wav' : job.format === 'original' ? 'orig' : job.quality + 'k') : job.quality === 'best' ? 'max' : job.quality + 'p';
   const base = [
@@ -549,7 +568,8 @@ function buildArgs(job) {
     if (canEmbed && job.kind === 'audio') base.push('--ppa', `EmbedThumbnail+ffmpeg_o:-c:v mjpeg -vf crop="'if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'"`);
   }
   // SponsorBlock: quita patrocinios, autopromoción y, en los videoclips, las partes sin música.
-  if (job.sponsor) base.push('--sponsorblock-remove', 'sponsor,selfpromo,interaction,music_offtopic');
+  // Se anotan los trozos quitados para adelantar la letra lo mismo.
+  if (job.sponsor) base.push('--sponsorblock-remove', SB_REMOVE, '--print', 'after_move:TNS\t%(sponsorblock_chapters)j');
   if (job.kind === 'audio') {
     // "original": el audio de YouTube tal cual (Opus o AAC), sin volver a comprimirlo.
     const args = job.format === 'original' ? ['-f', 'ba', '-x'] : ['-x', '--audio-format', job.format];
@@ -589,6 +609,11 @@ function runJob(job) {
         const [, artist, title, album, duration, id] = line.split('\t');
         // YouTube Music repite a veces el mismo artista: "A, A, A"
         job.meta = { artist: [...new Set(artist.split(/\s*,\s*/).filter(Boolean))].join(', '), title, album, duration: Number(duration) || 0, id };
+      } else if (line.startsWith('TNS\t')) {
+        try {
+          const cut = JSON.parse(line.slice(4)).filter(c => SB_REMOVE.split(',').includes(c.category)).map(c => [+c.start_time, +c.end_time]).sort((a, b) => a[0] - b[0]);
+          if (cut.length) job.cut = cut;
+        } catch { /* sin trozos ("NA") */ }
       } else if (line.startsWith('TNPP|')) {
         if (line.includes('started')) { job.status = 'converting'; job.percent = 99; job.speed = ''; job.eta = ''; }
       } else if (line.startsWith('TNP|')) {
@@ -642,7 +667,7 @@ function finishJob(job) {
   const jpg = sidecar(full, '.jpg');
   const meta = {
     title: m.title || job.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, id: m.id || '',
-    url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : '', ...(job.lyrics ? {} : { noLyrics: true })
+    url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : '', ...(job.lyrics ? {} : { noLyrics: true }), ...(job.cut ? { cut: job.cut } : {})
   };
   try { fs.writeFileSync(sidecar(full, '.json'), JSON.stringify(meta)); } catch { /* sin disco */ }
   if (job.syncId) markSynced(job.syncId, idOfUrl(job.url));
@@ -662,13 +687,15 @@ async function lyricsSweep() {
     for (const dir of dirs) {
       for (const n of fs.readdirSync(dir)) {
         const full = path.join(dir, n);
-        if (!AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase()) || relooked.has(full) || !fs.existsSync(sidecar(full, '.json'))) continue;
+        if (!AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase()) || !fs.existsSync(sidecar(full, '.json'))) continue;
         const m = readMeta(full), lrc = sidecar(full, '.lrc');
         const had = fs.existsSync(lrc) ? fs.readFileSync(lrc, 'utf8') : '';
-        if (m.noLyrics || /^\[\d+:\d/m.test(had)) continue;
+        // Las pendientes de YouTube se reintentan en cada repaso; las demás, una vez por sesión.
+        if (m.noLyrics || (!m.lyricsRetry && (relooked.has(full) || /^\[\d+:\d/m.test(had)))) continue;
         relooked.add(full);
         const l = await findLyrics(m).catch(() => null);
-        if (l && (l.synced || !had)) { saveLyrics(full, l); fixed++; }
+        if (l && (l.synced || (l.plain && !had))) { saveLyrics(full, l); fixed++; }
+        else if (l) markLyricsRetry(full, l.retry);
       }
     }
   } catch (e) { console.warn('letras:', e.message); }

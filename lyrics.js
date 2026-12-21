@@ -1,5 +1,5 @@
 // Letras: primero LRCLib (gratis, sin clave; muchas vienen sincronizadas por línea); si no la tiene con tiempos,
-// los subtítulos que el autor subió al video, y si tampoco, la letra sin tiempos de LRCLib o de YouTube Music.
+// NetEase, luego los subtítulos que el autor subió al video, y si tampoco, la letra sin tiempos de LRCLib o de YouTube Music.
 // Las letras en japonés, coreano o chino se acompañan de su pronunciación en letras latinas (en este PC).
 const { plainLyrics } = require('./music');
 const { pinyin } = require('pinyin-pro');
@@ -44,11 +44,77 @@ function titleVariants(title) {
   return out.slice(0, 4);
 }
 
+// ---------- NetEase Cloud Music ----------
+// Tiene muchísimas letras con tiempos (pop en inglés, J-pop, K-pop, C-pop, vocaloid). Se usa sin cuenta, como
+// YouTube Music: no es una API oficial y puede dejar de funcionar, así que cualquier fallo solo la salta.
+const NE = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Referer: 'https://music.163.com/' };
+const ne = path => fetch('https://music.163.com/api/' + path, { headers: NE, signal: AbortSignal.timeout(10000) }).then(r => r.json());
+const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// Las primeras líneas suelen ser créditos ("制作人 : Roy Thomas Baker", "作词 : …", "Producer : …").
+const CREDIT = /^(作词|作詞|作曲|编曲|編曲|词曲|制作|製作|监制|混音|母带|和声|吉他|贝斯|鼓|弦乐|录音|出品|发行|演唱|原唱|调教|曲绘|视频|策划|统筹|封面|后期|OP|SP|ISRC|producers?|lyrics?( by)?|lyricist|composers?|composed by|written by|arrange[dr]?( by)?|mix(ed|ing)?( by)?|master(ed|ing)?( by)?|vocals?|guitars?|bass|drums|piano|programming|recording|engineer)\b.{0,60}[:：]|^[^:：]{1,24}\s[:：]\s/i;
+async function netease({ names, artist, duration }) {
+  const tried = new Set();
+  for (const n of names.slice(0, 2)) {
+    for (const s of [artist && n + ' ' + artist, n].filter(Boolean)) {
+      if (tried.has(s)) continue;
+      tried.add(s);
+      const r = await ne('search/get?' + new URLSearchParams({ s, type: 1, limit: 10 }));
+      // Mismo título y misma duración (±3 s); sin duración, también el mismo artista.
+      const hit = (r && r.result && r.result.songs || []).find(x => {
+        const a = norm(x.name), b = norm(n), same = a && b && (a === b || (Math.min(a.length, b.length) > 3 && (a.includes(b) || b.includes(a))));
+        const byArtist = (x.artists || []).some(y => { const c = norm(y.name), d = norm(artist); return c && d && (c.includes(d) || d.includes(c)); });
+        return same && (duration ? Math.abs(x.duration / 1000 - duration) <= 3 : byArtist);
+      });
+      if (!hit) continue;
+      const l = await ne('song/lyric?' + new URLSearchParams({ id: hit.id, lv: 1 }));
+      if (!l || l.pureMusic || l.nolyric) return null;   // instrumental
+      const lines = String(l.lrc && l.lrc.lyric || '').split(/\r?\n/).filter(x => /^\[\d+:\d+/.test(x) && !CREDIT.test(x.replace(/\[[^\]]*\]/g, '').trim()));
+      if (lines.filter(x => x.replace(/\[[^\]]*\]/g, '').trim()).length >= 4) return { synced: lines.map(x => x.replace(/(\])\s+|\s{2,}/g, (m, b) => b || ' ')).join('\n'), plain: '', source: 'NetEase', instrumental: false };
+    }
+  }
+  return null;
+}
+
 // ---------- subtítulos del video ----------
-// El servidor da la función que lee los subtítulos de un video con yt-dlp: id → { language, description, subtitles }.
+// El servidor da la función que lee los subtítulos de un video con yt-dlp:
+// id → { language, description, subtitles, automatic } (automatic: solo los automáticos del idioma original).
 let subtitleSource = null;
 const setSubtitleSource = fn => { subtitleSource = fn; };
+const infoCache = new Map();
+function videoInfo(id) {
+  if (!subtitleSource || !id) return Promise.resolve(null);
+  if (!infoCache.has(id)) {
+    infoCache.set(id, Promise.resolve().then(() => subtitleSource(id)).catch(() => null));
+    setTimeout(() => infoCache.delete(id), 10 * 60000).unref();
+  }
+  return infoCache.get(id);
+}
 const lrcTime = ms => `[${String(Math.floor(ms / 60000)).padStart(2, '0')}:${(ms % 60000 / 1000).toFixed(2).padStart(5, '0')}]`;
+// Quita los adornos de los subtítulos: "♪ We're no strangers ♪", "[♪♪♪]", "[Music]", "(Música)".
+const tidyLine = s => String(s).replace(/[\[(（]\s*(♪+|music|música|musique|音楽|음악|instrumental)\s*[\])）]/gi, ' ').replace(/[♪♫]/g, ' ').replace(/\s+/g, ' ').trim();
+// Líneas de un subtítulo json3 de YouTube; en los automáticos, cada palabra lleva su propio tiempo.
+// Se guardan un rato: buscar la letra y ajustarla piden los mismos, y YouTube bloquea por un tiempo si se le pide mucho.
+const subCache = new Map();
+function json3(url) {
+  if (!subCache.has(url)) {
+    subCache.set(url, fetch(url, { signal: AbortSignal.timeout(12000) }).then(x => (x.ok ? x.json() : null)).catch(() => null));
+    setTimeout(() => subCache.delete(url), 10 * 60000).unref();
+  }
+  return subCache.get(url);
+}
+// null si YouTube no respondió (p. ej. 429 por demasiadas peticiones), para volver a intentarlo más tarde.
+async function subtitleLines(formats) {
+  const f = formats.find(x => x.ext === 'json3');
+  const r = f && await json3(f.url);
+  if (f && !r) return null;
+  return (r && r.events || []).filter(e => e.segs).map(e => ({
+    t: e.tStartMs || 0, end: (e.tStartMs || 0) + (e.dDurationMs || 0),
+    text: tidyLine(e.segs.map(s => s.utf8 || '').join('').replace(/\s*\n\s*/g, ' ')),
+    words: e.segs.flatMap(s => tokens(s.utf8).map(w => ({ w, t: ((e.tStartMs || 0) + (s.tOffsetMs || 0)) / 1000 }))),
+  })).filter(l => l.text);
+}
+// Palabras (o caracteres sueltos en japonés, coreano y chino) para buscar una línea dentro de otro texto.
+const tokens = s => String(s || '').toLowerCase().replace(/[’']/g, '').match(/[぀-ヿ㐀-鿿가-힯]|[\p{L}\p{N}]+/gu) || [];
 // Piezas para comparar dos letras sin importar la puntuación: palabras en alfabeto latino, pares de caracteres en
 // japonés, coreano o chino (con pares de letras sueltas, el inglés y el español se parecerían demasiado).
 const pieces = s => {
@@ -65,8 +131,7 @@ const langOf = s => (KANA.test(s) ? 'ja' : HANGUL.test(s) ? 'ko' : HAN.test(s) ?
 // (no los automáticos) y en el idioma en que se canta, que se reconoce comparando cada idioma con la letra sin tiempos
 // o, si no la hay, con la descripción del video (donde los autores suelen poner la letra). Sin nada con qué comparar,
 // solo vale el idioma que YouTube indica para el video.
-async function fromSubtitles(videoId, plain) {
-  const info = subtitleSource && await subtitleSource(videoId);
+async function fromSubtitles(info, plain) {
   if (!info) return null;
   const base = k => String(k || '').split(/[-_]/)[0], want = base(langOf(plain) || info.language);
   const ref = pieces(plain || info.description || '');
@@ -74,29 +139,103 @@ async function fromSubtitles(videoId, plain) {
   const tracks = Object.entries(info.subtitles || {})
     .filter(([k, v]) => Array.isArray(v) && v.some(x => x.ext === 'json3') && (ref.size >= 20 || rank(k) < 2))
     .sort((p, q) => rank(p[0]) - rank(q[0])).slice(0, 6);
-  let pickd = null;
+  let pickd = null, failed = false;
   for (const [k, formats] of tracks) {
-    const r = await fetch(formats.find(x => x.ext === 'json3').url, { signal: AbortSignal.timeout(12000) }).then(x => x.json()).catch(() => null);
-    const lines = (r && r.events || []).filter(e => e.segs).map(e => ({ t: e.tStartMs || 0, end: (e.tStartMs || 0) + (e.dDurationMs || 0), text: e.segs.map(s => s.utf8 || '').join('').replace(/\s*\n\s*/g, ' ').trim() })).filter(l => l.text && !/^[♪♫\s]*$/.test(l.text));
+    const lines = await subtitleLines(formats);
+    if (!lines) { failed = true; continue; }
     if (lines.length < 4) continue;
     let score = rank(k) < 2 ? 0.5 : 0;
     if (ref.size >= 20) { const sub = pieces(lines.map(l => l.text).join('\n')); let same = 0; for (const p of sub) if (ref.has(p)) same++; score = same / (sub.size || 1); }
     if (score >= 0.5 && (!pickd || score > pickd.score)) pickd = { score, lines };
     if (score >= 0.85) break;
   }
-  if (!pickd) return null;
+  if (!pickd) return failed ? { retry: true } : null;
   // Una línea vacía cuando hay una pausa larga, para que no quede resaltada la última frase durante el solo.
   const lines = pickd.lines, lrc = lines.flatMap((l, i) => [lrcTime(l.t) + l.text, ...(lines[i + 1] && lines[i + 1].t - l.end > 3000 ? [lrcTime(l.end)] : [])]);
   return { synced: lrc.join('\n'), plain: '', source: 'subtítulos del video', instrumental: false };
 }
 
-async function findLyrics({ artist, title, album, duration, videoId, id }) {
+// Cambia los tiempos de un LRC con fn(segundos) → segundos (null quita la línea).
+const parseLine = line => { const m = line.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/); return m && { t: +m[1] * 60 + parseFloat(m[2]), text: m[3] }; };
+function retime(lrc, fn) {
+  return lrc.split(/\r?\n/).map(line => {
+    const p = parseLine(line);
+    if (!p) return line;
+    const t = fn(p.t);
+    return t === null ? null : lrcTime(Math.round(Math.max(0, t) * 1000)) + p.text;
+  }).filter(x => x !== null).join('\n');
+}
+
+// SponsorBlock pudo quitar trozos del audio (p. ej. la intro sin música de un videoclip): la letra se adelanta
+// lo mismo que se quitó antes de cada línea, y las líneas que caían dentro de un trozo quitado se descartan.
+function applyCuts(lrc, cuts) {
+  if (!lrc || !Array.isArray(cuts) || !cuts.length) return lrc;
+  return retime(lrc, t => { let d = 0; for (const [a, b] of cuts) { if (t >= b) d += b - a; else if (t >= a) return null; } return t - d; });
+}
+
+// Ajuste al video: la letra de LRCLib o NetEase está medida sobre la versión del disco, y el videoclip puede tener
+// unos segundos más (o menos) de intro. Se busca el comienzo de cada línea en los subtítulos del propio video (los del
+// autor, o los automáticos, que llevan el tiempo de cada palabra) y, si casi toda la letra está desplazada lo mismo,
+// se mueve entera. Si los desfases no coinciden (otra versión, otra mezcla) no se toca.
+async function alignToVideo(l, info) {
+  if (!l || !l.synced) return l;
+  if (!info) return { ...l, retry: true };   // yt-dlp no pudo leer el video
+  const lines = l.synced.split(/\r?\n/).map(parseLine).filter(p => p && tokens(p.text).length >= 3);
+  if (lines.length < 5) return l;
+  const lyr = pieces(lines.map(p => p.text).join('\n'));
+  // Primero los subtítulos en el idioma de la letra (no hace falta descargar los demás).
+  const lang = langOf(l.synced) || (/[a-z]/i.test(l.synced) ? 'en' : ''), base = k => String(k).split(/[-_]/)[0];
+  const refs = [...Object.entries(info.automatic || {}), ...Object.entries(info.subtitles || {})]
+    .filter(([, v]) => Array.isArray(v) && v.some(x => x.ext === 'json3'))
+    .sort((p, q) => (base(q[0]) === lang) - (base(p[0]) === lang)).map(([, v]) => v).slice(0, 4);
+  let failed = false;
+  for (const formats of refs) {
+    const sub = await subtitleLines(formats);
+    if (!sub) { failed = true; continue; }
+    const words = sub.flatMap(s => s.words);
+    if (words.length < 20) continue;
+    const sp = pieces(sub.map(s => s.text).join('\n')); let same = 0; for (const p of sp) if (lyr.has(p)) same++;
+    if (same / (sp.size || 1) < 0.4) continue;   // otro idioma
+    const offs = [];
+    for (const p of lines) {
+      const w = tokens(p.text).slice(0, 3); let d = null;
+      for (let i = 0; i + 2 < words.length; i++) {
+        if (words[i].w !== w[0] || words[i + 1].w !== w[1] || words[i + 2].w !== w[2]) continue;
+        const x = words[i].t - p.t;
+        if (Math.abs(x) < 12 && (d === null || Math.abs(x) < Math.abs(d))) d = x;
+      }
+      if (d !== null) offs.push(d);
+    }
+    if (offs.length < 5) continue;
+    offs.sort((a, b) => a - b);
+    const med = offs[offs.length >> 1], agree = offs.filter(x => Math.abs(x - med) <= 1).length / offs.length;
+    if (agree < 0.7) return l;
+    // onVideo: los tiempos quedan medidos sobre el video (para aplicar después los recortes de SponsorBlock).
+    return Math.abs(med) < 0.3 ? { ...l, onVideo: true } : { ...l, synced: retime(l.synced, t => t + med), source: l.source + ' (ajustada al video)', onVideo: true };
+  }
+  return failed ? { ...l, retry: true } : l;
+}
+
+async function findLyrics(meta) {
+  let l = await lookup(meta);
+  if (l && l.synced && l.source === 'subtítulos del video') l = { ...l, onVideo: true };
+  else if (l && l.synced && (meta.videoId || meta.id)) l = await alignToVideo(l, await videoInfo(meta.videoId || meta.id)).catch(() => l);
+  if (!l) return null;
+  if (!subtitleSource) delete l.retry;   // sin yt-dlp no hay nada que reintentar
+  const { onVideo, ...out } = l;
+  // Los recortes de SponsorBlock solo se aplican a tiempos medidos sobre el video. Una letra sin confirmar viene medida
+  // sobre la versión del disco, que se parece más al audio ya recortado (sin la intro del videoclip) que al video entero.
+  return onVideo && out.synced && meta.cut ? { ...out, synced: applyCuts(out.synced, meta.cut) } : out;
+}
+
+async function lookup({ artist, title, album, duration, videoId, id }) {
   videoId = videoId || id;   // el .json de cada descarga lo guarda como "id"
   artist = clean(artist).split(/,|&| x | feat\.? | ft\.? /i)[0].trim(); title = clean(title);
   let fallback = null;
+  const names = title ? titleVariants(title) : [];
   if (title) {
     try {
-      const names = titleVariants(title), main = names[0] || title;
+      const main = names[0] || title;
       const q = new URLSearchParams({ track_name: main, artist_name: artist });
       if (album) q.set('album_name', album);
       if (duration) q.set('duration', String(Math.round(duration)));
@@ -115,13 +254,17 @@ async function findLyrics({ artist, title, album, duration, videoId, id }) {
         if (b && b.syncedLyrics) return pick(b);
       }
       fallback = pick(best(found, { title, artist, duration }) || exact);
-    } catch { /* LRCLib caído: se prueba con el video */ }
+    } catch { /* LRCLib caído: se prueba NetEase */ }
+    const n = await netease({ names, artist, duration }).catch(() => null);
+    if (n && n.synced) return n;
   }
   if (!videoId) return fallback;
   const plain = (fallback && fallback.plain) || await plainLyrics(videoId).catch(() => '');
-  const subs = await fromSubtitles(videoId, plain).catch(() => null);
-  if (subs) return subs;
-  return fallback || (plain ? { synced: '', plain, source: 'YouTube Music', instrumental: false } : null);
+  const info = await videoInfo(videoId), subs = await fromSubtitles(info, plain).catch(() => null);
+  if (subs && subs.synced) return subs;
+  // Sin letra con tiempos: si YouTube no respondió, se vuelve a intentar más tarde.
+  const out = fallback || (plain ? { synced: '', plain, source: 'YouTube Music', instrumental: false } : null);
+  return (subs && subs.retry) || !info ? { ...(out || { synced: '', plain: '', source: '', instrumental: false }), retry: true } : out;
 }
 
 // ---------- pronunciación (romaji, coreano y pinyin) ----------
