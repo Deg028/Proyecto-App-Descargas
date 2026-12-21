@@ -232,7 +232,12 @@ function cookieArgs() {
   return [];
 }
 const cookieSource = () => (fs.existsSync(COOKIES_FILE) ? 'archivo' : process.env.COOKIES_FROM_BROWSER ? 'navegador: ' + process.env.COOKIES_FROM_BROWSER : '');
-const spawnYtdlp = args => spawn(YTDLP, ['--js-runtimes', 'node:' + JS.path, ...cookieArgs(), ...args], { windowsHide: true, env: { ...process.env, ...JS.env } });
+// UTF-8 en la salida: en Windows, sin esto, los títulos en japonés, con emojis, etc. llegan rotos (y no se encuentra el archivo).
+const spawnYtdlp = args => {
+  const p = spawn(YTDLP, ['--encoding', 'utf-8', '--js-runtimes', 'node:' + JS.path, ...cookieArgs(), ...args], { windowsHide: true, env: { ...process.env, ...JS.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+  p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');   // sin partir caracteres entre trozos
+  return p;
+};
 
 function ytdlpVersion() {
   if (!fs.existsSync(YTDLP)) return '';
@@ -312,6 +317,33 @@ function killTree(p) {
   else p.kill('SIGTERM');
 }
 
+// ---------- vista directa ----------
+// El enlace directo de un video se pide desde aquí, con las cabeceras que yt-dlp indica (YouTube rechaza el enlace si no
+// llega con el mismo User-Agent con que se obtuvo). Así también funciona desde el teléfono. La página solo ve /api/stream/CLAVE.
+const streams = new Map(), STREAM_TTL = 5 * 3600 * 1000;
+function streamFor(f) {
+  const key = crypto.randomBytes(12).toString('base64url');
+  streams.set(key, { url: f.url, headers: f.http_headers || {}, at: Date.now() });
+  for (const [k, v] of streams) if (Date.now() - v.at > STREAM_TTL || streams.size > 300) streams.delete(k); else break;
+  return { url: '/api/stream/' + key, height: f.height || 0 };
+}
+app.get('/api/stream/:key', async (req, res) => {
+  const s = streams.get(req.params.key);
+  if (!s) return res.status(404).end();
+  const ctrl = new AbortController();
+  req.on('close', () => ctrl.abort());
+  try {
+    const headers = { ...s.headers };
+    delete headers['Accept-Encoding'];
+    if (req.headers.range) headers.Range = req.headers.range;
+    const r = await fetch(s.url, { headers, signal: ctrl.signal });
+    res.status(r.status);
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) { const v = r.headers.get(h); if (v) res.setHeader(h, v); }
+    if (!r.body) return res.end();
+    require('stream').Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
+  } catch { if (!res.headersSent) res.status(502).end(); else res.end(); }
+});
+
 // ---------- análisis y búsqueda ----------
 app.get('/api/info', async (req, res) => {
   const url = parseUrl(req.query.url);
@@ -340,6 +372,11 @@ app.get('/api/info', async (req, res) => {
       if (!sizes[f.height] || (size && size > sizes[f.height])) sizes[f.height] = size || sizes[f.height] || 0;
     }
     const heights = Object.keys(sizes).map(Number).filter(h => h >= 144).sort((a, b) => a - b);
+    // Enlace directo con video y audio juntos (en YouTube, el de 360p): la página lo usa cuando YouTube no deja
+    // ver el video incrustado, y para la vista previa de otros sitios. Caduca en unas horas.
+    const playable = formats.filter(f => f.url && /^https?$/.test(f.protocol || 'https') && f.vcodec !== 'none' && f.acodec !== 'none' && (f.vcodec || f.acodec) && ['mp4', 'webm'].includes(f.ext) && !f.http_headers?.Cookie)
+      .sort((a, b) => (Math.min(b.height || 0, 721) - Math.min(a.height || 0, 721)) || ((b.tbr || 0) - (a.tbr || 0)));
+    const direct = playable.find(f => (f.height || 0) <= 720) || playable[0];
     res.json({
       url: d.webpage_url || url,
       id: d.id,
@@ -356,6 +393,7 @@ app.get('/api/info', async (req, res) => {
       description: String(d.description || '').slice(0, 5000),
       likes: d.like_count || 0, views: d.view_count || 0, followers: d.channel_follower_count || 0,
       channelUrl: d.channel_url || d.uploader_url || '', uploadDate: d.upload_date || '',
+      stream: direct ? streamFor(direct) : (d.url && d.vcodec !== 'none' && /^https?:/.test(d.url) && VIDEO_EXT.includes(d.ext) ? streamFor(d) : null),
       playlist: await plPromise
     });
   } catch (e) { res.status(422).json({ error: e.message }); }
@@ -527,7 +565,8 @@ function runJob(job) {
       if (!line) return;
       if (line.startsWith('TNM\t')) {
         const [, artist, title, album, duration, id] = line.split('\t');
-        job.meta = { artist, title, album, duration: Number(duration) || 0, id };
+        // YouTube Music repite a veces el mismo artista: "A, A, A"
+        job.meta = { artist: [...new Set(artist.split(/\s*,\s*/).filter(Boolean))].join(', '), title, album, duration: Number(duration) || 0, id };
       } else if (line.startsWith('TNPP|')) {
         if (line.includes('started')) { job.status = 'converting'; job.percent = 99; job.speed = ''; job.eta = ''; }
       } else if (line.startsWith('TNP|')) {
@@ -545,7 +584,12 @@ function runJob(job) {
       }
     };
     p.stdout.on('data', d => { buf += d; const parts = buf.split(/\r?\n/); buf = parts.pop(); parts.forEach(onLine); });
-    p.stderr.on('data', d => { errTail = (errTail + d).slice(-600); });
+    // el progreso de la conversión (TNPP) llega por stderr cuando se usa --print
+    let ebuf = '';
+    p.stderr.on('data', d => {
+      ebuf += d; const parts = ebuf.split(/\r?\n/); ebuf = parts.pop();
+      for (const l of parts) { if (/^TNPP?\|/.test(l.trim())) onLine(l); else if (l.trim()) errTail = (errTail + l + '\n').slice(-600); }
+    });
     p.on('error', e => { job.status = 'error'; job.error = e.message; resolve(); });
     p.on('close', code => {
       if (buf) onLine(buf);

@@ -374,8 +374,10 @@ async function loadInfo(r) {
       const rel = { ...r, title: info.title, channel: info.channel, thumbnail: info.thumbnail, duration: info.duration, id: info.id };
       saveHistory(rel); loadRelated(rel);
     }
-    if (!ytId(r.url) && !ytId(info.url)) showPoster(info.thumbnail, info.hasVideo || info.heights.length ? 'La vista previa solo funciona con YouTube. Descárgalo para verlo.' : '');
+    // otros sitios: vista directa si hay un enlace reproducible; si no, la miniatura
+    if (!ytId(r.url) && !ytId(info.url)) info.stream ? playDirect(info.stream) : showPoster(info.thumbnail, info.hasVideo || info.heights.length ? 'Este sitio no permite verlo aquí. Descárgalo para verlo.' : '');
     else if (!ytId(r.url) && ytId(info.url)) playYouTube(ytId(info.url), info.duration);
+    else directReady();
     setChannel(info.channel, info.followers, info.channelUrl);
     $('#wLikes').textContent = info.likes ? fmtCount(info.likes) : 'Me gusta';
     const meta = [info.views ? fmtCount(info.views) + ' vistas' : '', fmtDate(info.uploadDate), info.site].filter(Boolean).join(' · ');
@@ -615,59 +617,123 @@ function loadYT() {
 }
 const fmtClock = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 function wState(msg) { const e = $('#wpState'); e.hidden = !msg; e.innerHTML = msg || ''; }
+// Dos formas de ver el video con los mismos controles: el reproductor de YouTube incrustado, o el enlace directo
+// (yt-dlp) en un <video> propio cuando YouTube no deja verlo incrustado, se atasca o pone anuncios.
+let wMode = 'none', wWatchdog = 0, wFellBack = false;   // 'yt' | 'direct' | 'none'
+const wv2 = $('#wpVideo');
+const W = {
+  playing: () => (wMode === 'direct' ? !wv2.paused && !wv2.ended : wMode === 'yt' && yt && yt.getPlayerState && yt.getPlayerState() === 1),
+  time: () => (wMode === 'direct' ? wv2.currentTime : wMode === 'yt' && yt && yt.getCurrentTime ? yt.getCurrentTime() : 0),
+  dur: () => (wMode === 'direct' ? wv2.duration || 0 : wMode === 'yt' && yt && yt.getDuration ? yt.getDuration() : 0),
+  play: () => { if (window.player) player.pause(); wMode === 'direct' ? wv2.play().catch(() => {}) : wMode === 'yt' && yt && yt.playVideo(); },
+  pause: () => { if (wMode === 'direct') wv2.pause(); else if (yt && yt.pauseVideo) try { yt.pauseVideo(); } catch { /* aún cargando */ } },
+  seek: t => { wMode === 'direct' ? (wv2.currentTime = t) : wMode === 'yt' && yt && yt.seekTo(t, true); },
+  muted: () => (wMode === 'direct' ? wv2.muted : !!(yt && yt.isMuted && yt.isMuted())),
+  setMuted: m => { wv2.muted = m; if (yt && yt.mute) m ? yt.mute() : yt.unMute(); },
+  setVolume: v => { wv2.volume = v / 100; if (yt && yt.setVolume) yt.setVolume(v); }
+};
 function wPaint() {
-  if (!yt || !yt.getCurrentTime || !wVid) return;
-  const t = yt.getCurrentTime(), d = wDur = yt.getDuration() || wDur;
+  if (wMode === 'none') return;
+  const t = W.time(), d = wDur = W.dur() || wDur;
   if (document.activeElement !== $('#wpSeek')) $('#wpSeek').value = d ? Math.round(t / d * 1000) : 0;
   $('#wpSeek').style.setProperty('--p', (d ? t / d * 100 : 0) + '%');
   $('#wpTime').textContent = fmtClock(t) + ' / ' + fmtClock(d);
   $('#wpSeek').setAttribute('aria-valuetext', fmtClock(t) + ' de ' + fmtClock(d));
 }
 function wIcon() {
-  const playing = yt && yt.getPlayerState && yt.getPlayerState() === 1;
+  const playing = W.playing();
   const b = $('#wpPlay'); b.innerHTML = ic(playing ? 'pause' : 'play'); b.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir'); paintIcons(b);
   $('#wp').classList.toggle('paused', !playing);
 }
-function wMuteIcon() { const m = yt && yt.isMuted(); const b = $('#wpMute'); b.innerHTML = ic(m ? 'mute' : 'volume'); paintIcons(b); }
-// sin vista previa (sitios que no son YouTube): se muestra la miniatura y un aviso
+function wMuteIcon() { const b = $('#wpMute'); b.innerHTML = ic(W.muted() ? 'mute' : 'volume'); paintIcons(b); }
+function wReset() {   // deja el cuadro listo para mostrar otro video
+  clearTimeout(wWatchdog); if (yt && yt.stopVideo) try { yt.stopVideo(); } catch { /* aún cargando */ }
+  wv2.pause(); wv2.removeAttribute('src'); wv2.load(); wv2.hidden = true;
+  $('#wp').classList.remove('poster', 'direct'); $('#ytHost').hidden = true; $('#wpPoster').hidden = true; wFellBack = false;
+}
+// sin vista previa posible: se muestra la miniatura y un aviso
 function showPoster(src, msg) {
-  wVid = ''; stopWatch();
-  $('#wp').classList.add('poster'); $('#ytHost').hidden = true;
+  wReset(); wVid = ''; wMode = 'none';
+  $('#wp').classList.add('poster');
   $('#wpPoster').hidden = !src; if (src) $('#wpPoster').src = src;
   wState(msg ? esc(msg) : '');
 }
+// el enlace directo, en el <video> propio
+function playDirect(stream, note, from) {
+  const keep = from || 0;
+  wReset(); wMode = 'direct'; wVid = 'direct:' + stream.url;
+  $('#wp').classList.add('direct'); wv2.hidden = false;
+  wv2.volume = +$('#wpVol').value / 100; wv2.src = stream.url;
+  wv2.addEventListener('loadedmetadata', () => { if (keep > 1) wv2.currentTime = keep; }, { once: true });
+  wState('<span class="spin"></span>Cargando…');
+  W.play();
+  if (note) toast(note);
+}
+// Si YouTube incrustado falla o no arranca en 9 segundos, se pasa al enlace directo (en cuanto se conozca).
+let wPendingReason = '';
+const ytBlocked = new Set();   // videos que YouTube ya no dejó ver incrustados: van directo a la vista directa
+function fallBack(reason) {
+  if (wMode !== 'yt' || wFellBack === true) return;
+  if (!state.info) {   // aún no se conoce el enlace directo: se hará al llegar los datos (directReady)
+    wFellBack = 'pending'; wPendingReason = reason;
+    if (reason === 'error') wState('<span class="spin"></span>YouTube no deja ver este video aquí. Preparando la vista directa…');
+    return;
+  }
+  const s = state.info.stream;
+  if (reason === 'error' && wVid) ytBlocked.add(wVid);
+  if (!s) { if (reason === 'error') wState('Este video no se puede ver aquí.<br>Puedes descargarlo y verlo desde tu biblioteca.'); return; }
+  wFellBack = true;
+  playDirect(s, 'YouTube no dejaba verlo aquí: se reproduce directo' + (s.height ? ' (' + s.height + 'p)' : ''), W.time());
+}
+function armWatchdog(id) {
+  clearTimeout(wWatchdog);
+  wWatchdog = setTimeout(() => { if (wVid === id && wMode === 'yt' && !(W.playing() && W.time() > 0.3)) fallBack('stall'); }, 9000);
+}
 async function playYouTube(id, duration) {
-  if (wVid === id) return;
-  wVid = id; if (window.player) player.pause();   // no dos cosas sonando a la vez $('#wp').classList.remove('poster'); $('#ytHost').hidden = false; $('#wpPoster').hidden = true;
+  if (window.player) player.pause();   // no dos cosas sonando a la vez
+  if (wVid === id && wMode !== 'none') { W.play(); return; }   // el mismo video otra vez: sigue donde iba
+  wReset(); wVid = id; wMode = 'yt';
+  $('#ytHost').hidden = false;
   wState('<span class="spin"></span>Cargando…'); $('#wpSeek').value = 0; $('#wpTime').textContent = '0:00 / ' + fmtClock(duration);
-  try { await loadYT(); } catch (e) { return wState('No se pudo conectar con YouTube. Revisa tu conexión o descarga el video para verlo desde la biblioteca.'); }
+  if (ytBlocked.has(id)) return fallBack('error');
+  try { await loadYT(); } catch (e) { return fallBack('error'); }   // sin la API de YouTube: vista directa
   if (wVid !== id) return;
-  if (yt && yt.loadVideoById) { yt.loadVideoById(id); return; }
+  armWatchdog(id);
+  if (yt && yt.loadVideoById) { $('#ytHost').hidden = false; yt.loadVideoById(id); return; }
   yt = new YT.Player('ytHost', {
     videoId: id, width: '100%', height: '100%',
     playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3, autoplay: 1, origin: location.origin },
     events: {
-      onReady: e => { e.target.setVolume(+$('#wpVol').value); wState(''); wTimer = setInterval(wPaint, 250); wIcon(); },
-      onStateChange: e => { wState(e.data === 3 ? '<span class="spin"></span>' : ''); wIcon(); },
-      onError: e => wState(([101, 150, 152, 153].includes(e.data) ? 'Este video no permite reproducirse fuera de YouTube.' : 'No se pudo reproducir este video.') + '<br>Puedes descargarlo y verlo desde tu biblioteca.')
+      onReady: e => { e.target.setVolume(+$('#wpVol').value); if (wMode === 'yt') wState(''); wTimer = setInterval(wPaint, 250); wIcon(); },
+      onStateChange: e => { if (wMode !== 'yt') { if (e.data === 1) yt.stopVideo(); return; } wState(e.data === 3 ? '<span class="spin"></span>' : ''); wIcon(); },
+      onError: () => fallBack('error')
     }
   });
 }
-function stopWatch() {
-  if (yt && yt.pauseVideo) { try { yt.pauseVideo(); } catch { /* aún cargando */ } }
+// cuando llegan los datos del video: si estaba esperando para pasar al enlace directo, lo hace ya
+function directReady() {
+  if (wFellBack !== 'pending' || wMode !== 'yt') return;
+  wFellBack = false;
+  if (wPendingReason === 'error' || !(W.playing() && W.time() > 0.3)) fallBack(wPendingReason);   // si entretanto arrancó, se queda con YouTube
 }
+function stopWatch() { clearTimeout(wWatchdog); W.pause(); }
+wv2.addEventListener('playing', () => { wState(''); wIcon(); });
+wv2.addEventListener('waiting', () => wState('<span class="spin"></span>'));
+['play', 'pause', 'ended'].forEach(ev => wv2.addEventListener(ev, wIcon));
+wv2.addEventListener('timeupdate', wPaint);
+wv2.addEventListener('error', () => { if (wMode === 'direct' && wv2.getAttribute('src')) showPoster(state.info && state.info.thumbnail, 'No se pudo reproducir aquí. Puedes descargarlo y verlo desde tu biblioteca.'); });
 $('#wp').addEventListener('keydown', e => {
-  if (!yt || !wVid || e.target.matches('input')) return;
-  const k = e.key, t = yt.getCurrentTime();
-  if (k === 'ArrowRight') yt.seekTo(t + 5, true); else if (k === 'ArrowLeft') yt.seekTo(t - 5, true);
+  if (wMode === 'none' || e.target.matches('input')) return;
+  const k = e.key, t = W.time();
+  if (k === 'ArrowRight') W.seek(t + 5); else if (k === 'ArrowLeft') W.seek(t - 5);
   else if (k === 'f') $('#wpFull').click(); else if (k === 'm') $('#wpMute').click(); else return;
   e.preventDefault(); wPaint();
 });
-$('#wpPlay').addEventListener('click', () => { if (!yt || !wVid) return; yt.getPlayerState() === 1 ? yt.pauseVideo() : yt.playVideo(); });
+$('#wpPlay').addEventListener('click', () => { if (wMode === 'none') return; W.playing() ? W.pause() : W.play(); setTimeout(wIcon, 300); });
 $('#wpShield').addEventListener('click', () => $('#wpPlay').click());
-$('#wpSeek').addEventListener('input', e => { if (yt && wVid && wDur) { yt.seekTo(e.target.value / 1000 * wDur, true); wPaint(); } });
-$('#wpVol').addEventListener('input', e => { if (yt) { yt.setVolume(+e.target.value); if (+e.target.value) yt.unMute(); wMuteIcon(); } });
-$('#wpMute').addEventListener('click', () => { if (!yt) return; yt.isMuted() ? yt.unMute() : yt.mute(); wMuteIcon(); });
+$('#wpSeek').addEventListener('input', e => { if (wMode !== 'none' && wDur) { W.seek(e.target.value / 1000 * wDur); wPaint(); } });
+$('#wpVol').addEventListener('input', e => { W.setVolume(+e.target.value); if (+e.target.value) W.setMuted(false); wMuteIcon(); });
+$('#wpMute').addEventListener('click', () => { W.setMuted(!W.muted()); wMuteIcon(); });
 $('#wpFull').addEventListener('click', () => { const w = $('#wp'); document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen && w.requestFullscreen(); });
 $('#btnWatchBack').addEventListener('click', () => show('browser'));
 $('#btnLike').addEventListener('click', () => {

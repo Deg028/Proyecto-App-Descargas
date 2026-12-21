@@ -61,6 +61,7 @@ window.player = (() => {
   }
   function load(autoplay) {
     const f = cur(); if (!f) return;
+    if (typeof stopWatch === 'function') stopWatch();   // pausa el video de la página de video
     graph();
     media.src = fileUrl(f.name);
     media.playbackRate = Number($('#spd').value) || 1; media.preservesPitch = S.keepPitch;
@@ -81,7 +82,7 @@ window.player = (() => {
     if (media.currentTime > 3 || pos === 0) { media.currentTime = 0; return; }
     pos--; load(true);
   }
-  const toggle = () => { if (!cur()) return; if (media.paused) { if (ctx && ctx.state === 'suspended') ctx.resume(); media.play().catch(() => {}); } else media.pause(); };
+  const toggle = () => { if (!cur()) return; if (media.paused) { if (typeof stopWatch === 'function') stopWatch(); if (ctx && ctx.state === 'suspended') ctx.resume(); media.play().catch(() => {}); } else media.pause(); };
   const pause = () => { if (!media.paused) media.pause(); };
   function close() {
     pause(); media.removeAttribute('src'); media.load(); queue = []; order = []; pos = -1;

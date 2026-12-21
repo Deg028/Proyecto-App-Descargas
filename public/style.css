@@ -184,6 +184,7 @@ main { grid-column: 2; padding: 4px 28px 40px; min-width: 0; }
 /* El iframe es 3 veces más alto que el cuadro: el video queda centrado y la interfaz de YouTube (título, logo, controles), anclada a los bordes, queda recortada. */
 .wp iframe, .wp #ytHost { position: absolute; left: 0; right: 0; top: -100%; width: 100%; height: 300%; border: 0; pointer-events: none; }
 #wpPoster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#wpVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .wp-shield { position: absolute; inset: 0 0 64px 0; cursor: pointer; border: 0; padding: 0; background: transparent; }
 .wp-shield:focus-visible { outline-offset: -6px; }
 .wp-state { position: absolute; inset: 0 0 64px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #fff; background: rgba(0,0,0,.55); pointer-events: none; font-size: 14px; }
