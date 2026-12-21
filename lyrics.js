@@ -24,39 +24,70 @@ function best(list, { title, artist, duration }) {
   const score = x => {
     const text = x.syncedLyrics || x.plainLyrics || '';
     if (!text || (duration && x.duration && Math.abs(x.duration - duration) > 4)) return -1;
+    if (!duration && a && !String(x.artistName || '').toLowerCase().includes(a)) return -1;   // sin duración, un título suelto no basta
     return (x.syncedLyrics ? 4 : 0) + (wantCjk === CJK.test(text) ? 3 : 0) + (a && String(x.artistName || '').toLowerCase().includes(a) ? 1 : 0) - (duration && x.duration ? Math.abs(x.duration - duration) / 10 : 0);
   };
   return (list || []).map(x => [score(x), x]).filter(([s]) => s >= 0).sort((p, q) => q[0] - p[0])[0]?.[1] || null;
 }
 
+// El título de un video casi nunca es el de la canción: "【Official MV】 NO CONTROL ft. 重音テト・初音ミク (…)",
+// "[MV] ABM - 'ヤラララ' (YARARARA) feat. 重音テト", "유령열차 (Ghost Train) ⧸ 하츠네 미쿠…". Se prueban varias formas,
+// de la más probable a la menos: sin etiquetas ni invitados, sin "Artista - ", sin comillas, y lo que va entre paréntesis.
+function titleVariants(title) {
+  const out = [], add = s => { s = String(s || '').replace(/^['"‘’“”「『]+|['"‘’“”」』]+$/g, '').replace(/\s+/g, ' ').trim(); if (s.length > 1 && !out.includes(s)) out.push(s); };
+  const bare = title.replace(/【[^】]*】|〔[^〕]*〕|\[[^\]]*\]|\([^)]*\)|（[^）]*）/g, ' ').replace(/\s(ft|feat)\.?\s.*$/i, '').trim();
+  // "Artista - Canción", pero "Canción / Artista".
+  const dash = bare.split(/\s[-–—]\s/).map(s => s.trim()).filter(Boolean), slash = bare.split(/\s[|/⧸／]\s/).map(s => s.trim()).filter(Boolean);
+  if (dash.length > 1) { add(dash[dash.length - 1]); add(dash[0]); } else if (slash.length > 1) { add(slash[0]); add(slash[slash.length - 1]); } else add(bare);
+  for (const m of title.matchAll(/[(（]([^)）]+)[)）]/g)) if (!/(official|oficial|video|audio|lyric|ver\.|version|remaster|feat|ft\.|prod|cover|mv\b)/i.test(m[1])) add(m[1]);
+  add(title);
+  return out.slice(0, 4);
+}
+
 // ---------- subtítulos del video ----------
-// El servidor da la función que lee los subtítulos de un video con yt-dlp: id → { language, subtitles }.
+// El servidor da la función que lee los subtítulos de un video con yt-dlp: id → { language, description, subtitles }.
 let subtitleSource = null;
 const setSubtitleSource = fn => { subtitleSource = fn; };
 const lrcTime = ms => `[${String(Math.floor(ms / 60000)).padStart(2, '0')}:${(ms % 60000 / 1000).toFixed(2).padStart(5, '0')}]`;
-// Pares de caracteres seguidos, para comparar dos letras sin importar la puntuación ni los saltos de línea.
-const pairs = s => { const t = String(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; };
+// Piezas para comparar dos letras sin importar la puntuación: palabras en alfabeto latino, pares de caracteres en
+// japonés, coreano o chino (con pares de letras sueltas, el inglés y el español se parecerían demasiado).
+const pieces = s => {
+  const out = new Set();
+  for (const w of String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
+    if (!CJK.test(w)) { if (w.length > 1) out.add(w); continue; }
+    for (let i = 0; i < w.length - 1; i++) out.add(w.slice(i, i + 2));
+  }
+  return out;
+};
 const langOf = s => (KANA.test(s) ? 'ja' : HANGUL.test(s) ? 'ko' : HAN.test(s) ? 'zh' : '');
 
-// Muchos videoclips traen la letra como subtítulos puestos por el autor, con sus tiempos. Solo se usan los del
-// autor (no los automáticos) y en el idioma en que se canta: el de la letra sin tiempos si la hay, si no el del video.
+// Muchos videoclips traen la letra como subtítulos puestos por el autor, con sus tiempos. Solo se usan los del autor
+// (no los automáticos) y en el idioma en que se canta, que se reconoce comparando cada idioma con la letra sin tiempos
+// o, si no la hay, con la descripción del video (donde los autores suelen poner la letra). Sin nada con qué comparar,
+// solo vale el idioma que YouTube indica para el video.
 async function fromSubtitles(videoId, plain) {
   const info = subtitleSource && await subtitleSource(videoId);
   if (!info) return null;
-  const tracks = Object.entries(info.subtitles || {}).filter(([, v]) => Array.isArray(v) && v.some(x => x.ext === 'json3'));
-  const want = langOf(plain) || info.language || '', base = k => k.split(/[-_]/)[0];
-  const ordered = [...tracks.filter(([k]) => want && base(k) === base(want)), ...tracks.filter(([k]) => base(k) === base(info.language || '') && base(k) !== base(want))].slice(0, 3);
-  const ref = plain && pairs(plain);
-  for (const [, formats] of ordered) {
+  const base = k => String(k || '').split(/[-_]/)[0], want = base(langOf(plain) || info.language);
+  const ref = pieces(plain || info.description || '');
+  const rank = k => (want && base(k) === want ? 0 : base(k) === base(info.language) ? 1 : 2);
+  const tracks = Object.entries(info.subtitles || {})
+    .filter(([k, v]) => Array.isArray(v) && v.some(x => x.ext === 'json3') && (ref.size >= 20 || rank(k) < 2))
+    .sort((p, q) => rank(p[0]) - rank(q[0])).slice(0, 6);
+  let pickd = null;
+  for (const [k, formats] of tracks) {
     const r = await fetch(formats.find(x => x.ext === 'json3').url, { signal: AbortSignal.timeout(12000) }).then(x => x.json()).catch(() => null);
     const lines = (r && r.events || []).filter(e => e.segs).map(e => ({ t: e.tStartMs || 0, end: (e.tStartMs || 0) + (e.dDurationMs || 0), text: e.segs.map(s => s.utf8 || '').join('').replace(/\s*\n\s*/g, ' ').trim() })).filter(l => l.text && !/^[♪♫\s]*$/.test(l.text));
     if (lines.length < 4) continue;
-    if (ref) { const sub = pairs(lines.map(l => l.text).join('')); let same = 0; for (const p of sub) if (ref.has(p)) same++; if (same / sub.size < 0.5) continue; }
-    // Una línea vacía cuando hay una pausa larga, para que no quede resaltada la última frase durante el solo.
-    const lrc = lines.flatMap((l, i) => [lrcTime(l.t) + l.text, ...(lines[i + 1] && lines[i + 1].t - l.end > 3000 ? [lrcTime(l.end)] : [])]);
-    return { synced: lrc.join('\n'), plain: '', source: 'subtítulos del video', instrumental: false };
+    let score = rank(k) < 2 ? 0.5 : 0;
+    if (ref.size >= 20) { const sub = pieces(lines.map(l => l.text).join('\n')); let same = 0; for (const p of sub) if (ref.has(p)) same++; score = same / (sub.size || 1); }
+    if (score >= 0.5 && (!pickd || score > pickd.score)) pickd = { score, lines };
+    if (score >= 0.85) break;
   }
-  return null;
+  if (!pickd) return null;
+  // Una línea vacía cuando hay una pausa larga, para que no quede resaltada la última frase durante el solo.
+  const lines = pickd.lines, lrc = lines.flatMap((l, i) => [lrcTime(l.t) + l.text, ...(lines[i + 1] && lines[i + 1].t - l.end > 3000 ? [lrcTime(l.end)] : [])]);
+  return { synced: lrc.join('\n'), plain: '', source: 'subtítulos del video', instrumental: false };
 }
 
 async function findLyrics({ artist, title, album, duration, videoId, id }) {
@@ -65,15 +96,20 @@ async function findLyrics({ artist, title, album, duration, videoId, id }) {
   let fallback = null;
   if (title) {
     try {
-      const q = new URLSearchParams({ track_name: title, artist_name: artist });
+      const names = titleVariants(title), main = names[0] || title;
+      const q = new URLSearchParams({ track_name: main, artist_name: artist });
       if (album) q.set('album_name', album);
       if (duration) q.set('duration', String(Math.round(duration)));
       const exact = await lrclib('get?' + q);
       if (exact && exact.syncedLyrics) return pick(exact);
       // El artista puede estar escrito de otra forma (p. ej. "Hiiragi Magnetite" y "柊マグネタイト"):
       // también se busca solo por el título, y por el nombre del álbum, que a veces es el título en otro alfabeto.
-      const found = [];
-      for (const p of [artist && { track_name: title, artist_name: artist }, { q: title }, album && album !== title && { q: album }].filter(Boolean)) {
+      const found = [], tries = [
+        ...names.map(n => artist && { track_name: n, artist_name: artist }),
+        ...names.map(n => ({ q: n })),
+        album && !names.includes(album) && { q: album },
+      ].filter(Boolean);
+      for (const p of tries) {
         found.push(...(await lrclib('search?' + new URLSearchParams(p)) || []));
         const b = best(found, { title, artist, duration });
         if (b && b.syncedLyrics) return pick(b);

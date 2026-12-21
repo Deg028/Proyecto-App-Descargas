@@ -245,7 +245,7 @@ setSubtitleSource(id => new Promise(resolve => {
   let out = ''; p.stdout.on('data', d => { out += d; });
   const t = setTimeout(() => p.kill(), 60000);
   p.on('error', () => resolve(null));
-  p.on('close', () => { clearTimeout(t); try { const i = JSON.parse(out); resolve({ language: i.language || '', subtitles: i.subtitles || {} }); } catch { resolve(null); } });
+  p.on('close', () => { clearTimeout(t); try { const i = JSON.parse(out); resolve({ language: i.language || '', description: i.description || '', subtitles: i.subtitles || {} }); } catch { resolve(null); } });
 }));
 
 function ytdlpVersion() {
@@ -642,11 +642,38 @@ function finishJob(job) {
   const jpg = sidecar(full, '.jpg');
   const meta = {
     title: m.title || job.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, id: m.id || '',
-    url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : ''
+    url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : '', ...(job.lyrics ? {} : { noLyrics: true })
   };
   try { fs.writeFileSync(sidecar(full, '.json'), JSON.stringify(meta)); } catch { /* sin disco */ }
   if (job.syncId) markSynced(job.syncId, idOfUrl(job.url));
-  if (job.lyrics && job.kind === 'audio') findLyrics({ ...meta, videoId: meta.id }).then(l => { if (l) saveLyrics(full, l); }).catch(() => {});
+  if (job.lyrics && job.kind === 'audio') findLyrics(meta).then(l => { if (l) saveLyrics(full, l); }).catch(() => {});
+}
+
+// Repaso de letras: las canciones de la biblioteca sin letra, o con la letra sin tiempos, se vuelven a buscar solas
+// (al abrir Tonea y cada 6 horas), por si la búsqueda falló al descargar (LRCLib caído, título raro…).
+// Cada archivo se intenta una vez por sesión, de uno en uno para no saturar LRCLib ni YouTube.
+let sweeping = false;
+async function lyricsSweep() {
+  if (sweeping) return;
+  sweeping = true;
+  let fixed = 0;
+  try {
+    const dirs = [DL, ...fs.readdirSync(DL).filter(n => n.startsWith('u_')).map(n => path.join(DL, n))];
+    for (const dir of dirs) {
+      for (const n of fs.readdirSync(dir)) {
+        const full = path.join(dir, n);
+        if (!AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase()) || relooked.has(full) || !fs.existsSync(sidecar(full, '.json'))) continue;
+        const m = readMeta(full), lrc = sidecar(full, '.lrc');
+        const had = fs.existsSync(lrc) ? fs.readFileSync(lrc, 'utf8') : '';
+        if (m.noLyrics || /^\[\d+:\d/m.test(had)) continue;
+        relooked.add(full);
+        const l = await findLyrics(m).catch(() => null);
+        if (l && (l.synced || !had)) { saveLyrics(full, l); fixed++; }
+      }
+    }
+  } catch (e) { console.warn('letras:', e.message); }
+  sweeping = false;
+  if (fixed) console.log(`Letras: ${fixed} canción(es) completada(s).`);
 }
 
 const FORMATS = { video: ['mp4', 'webm', 'mkv'], audio: ['mp3', 'm4a', 'opus', 'wav', 'original'] };
@@ -819,6 +846,8 @@ function start() {
       setTimeout(autoUpdateDaily, 3000).unref();
       if (synced.length) setTimeout(syncAll, 60000).unref();
       setInterval(syncAll, 6 * 3600 * 1000).unref();
+      setTimeout(lyricsSweep, 90000).unref();
+      setInterval(lyricsSweep, 6 * 3600 * 1000).unref();
       resolve(srv);
     });
     srv.on('error', reject);
