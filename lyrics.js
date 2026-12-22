@@ -196,20 +196,22 @@ async function alignToVideo(l, info) {
     if (words.length < 20) continue;
     const sp = pieces(sub.map(s => s.text).join('\n')); let same = 0; for (const p of sp) if (lyr.has(p)) same++;
     if (same / (sp.size || 1) < 0.4) continue;   // otro idioma
-    const offs = [];
-    for (const p of lines) {
-      const w = tokens(p.text).slice(0, 3); let d = null;
-      for (let i = 0; i + 2 < words.length; i++) {
-        if (words[i].w !== w[0] || words[i + 1].w !== w[1] || words[i + 2].w !== w[2]) continue;
-        const x = words[i].t - p.t;
-        if (Math.abs(x) < 12 && (d === null || Math.abs(x) < Math.abs(d))) d = x;
-      }
-      if (d !== null) offs.push(d);
+    // Cada línea puede aparecer varias veces (los estribillos): se anotan todos los desfases posibles y se elige
+    // el que encaja con más líneas a la vez; el videoclip puede tener medio minuto más de intro que el disco.
+    const cands = lines.map(p => {
+      const w = tokens(p.text).slice(0, 3), out = [];
+      for (let i = 0; i + 2 < words.length; i++) if (words[i].w === w[0] && words[i + 1].w === w[1] && words[i + 2].w === w[2]) out.push(words[i].t - p.t);
+      return out;
+    }).filter(c => c.length);
+    if (cands.length < 5) continue;
+    let bestOff = 0, bestN = 0;
+    for (const x of cands.flat()) {
+      const n = cands.filter(c => c.some(y => Math.abs(y - x) <= 0.75)).length;
+      if (n > bestN) { bestN = n; bestOff = x; }
     }
-    if (offs.length < 5) continue;
-    offs.sort((a, b) => a - b);
-    const med = offs[offs.length >> 1], agree = offs.filter(x => Math.abs(x - med) <= 1).length / offs.length;
-    if (agree < 0.7) return l;
+    const near = cands.map(c => c.reduce((a, y) => (Math.abs(y - bestOff) < Math.abs(a - bestOff) ? y : a))).filter(y => Math.abs(y - bestOff) <= 0.75).sort((a, b) => a - b);
+    const med = near[near.length >> 1];
+    if (bestN < 5 || bestN / cands.length < 0.6) return l;   // no hay un desfase claro: otra versión u otra mezcla
     // onVideo: los tiempos quedan medidos sobre el video (para aplicar después los recortes de SponsorBlock).
     return Math.abs(med) < 0.3 ? { ...l, onVideo: true } : { ...l, synced: retime(l.synced, t => t + med), source: l.source + ' (ajustada al video)', onVideo: true };
   }
