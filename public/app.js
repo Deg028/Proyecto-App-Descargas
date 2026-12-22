@@ -35,7 +35,10 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  home: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  library: '<rect x="3.5" y="4" width="4" height="16" rx="1"/><rect x="9.5" y="4" width="4" height="16" rx="1"/><path d="M15.6 5.3l3.4-.9 2.6 15-3.4.9z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-2 5-5 1 2-5z"/>',
   stack: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M6 5h12M8 2h8M10 11.5v6l5-3z"/>',
   playlist: '<rect x="7" y="3" width="14" height="14" rx="2"/><path d="M3 7v12a2 2 0 0 0 2 2h12M12 7v6l4-3z"/>',
@@ -85,6 +88,7 @@ const ic = n => '<i data-icon="' + n + '"></i>';
 
 /* ============ temas ============ */
 const THEMES = [
+  { id: 'tonea', name: 'Noche coral', desc: 'Grafito profundo con acento coral', c: ['#15141B', '#1D1C25', '#F2637E'] },
   { id: 'grafito', name: 'Grafito', desc: 'Negro y gris, sin color', c: ['#1C1D20', '#0B0B0C', '#EDEDEF'] },
   { id: 'coral', name: 'Coral nocturno', desc: 'Oscuro con acento coral', c: ['#191829', '#232238', '#D08A78'] },
   { id: 'luz', name: 'Luz', desc: 'Claro y limpio', c: ['#F5F6F8', '#FFFFFF', '#3B5BFF'] },
@@ -104,11 +108,12 @@ const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) +
 const inkFor = acc => (ratio('#FFFFFF', acc) >= 4.5 ? '#FFFFFF' : '#0B0D12');
 
 // El diseño nuevo estrena el tema Grafito una sola vez; después se respeta el que elijas.
-if (!store.get('look2', false)) { store.set('theme', 'grafito'); store.set('accent', null); store.set('look2', true); }
-const theme = { id: store.get('theme', 'grafito'), accent: store.get('accent', null) };
+// El rediseño del inicio estrena «Noche coral» y el menú ancho una sola vez; después se respeta lo que elijas.
+if (!store.get('look3', false)) { store.set('theme', 'tonea'); store.set('accent', null); store.set('wide', true); store.set('look3', true); store.set('look2', true); }
+const theme = { id: store.get('theme', 'tonea'), accent: store.get('accent', null) };
 function applyTheme() {
   const root = document.documentElement;
-  if (!THEMES.some(t => t.id === theme.id)) theme.id = 'grafito';
+  if (!THEMES.some(t => t.id === theme.id)) theme.id = 'tonea';
   root.dataset.theme = theme.id;
   if (theme.accent) { root.style.setProperty('--accent', theme.accent); root.style.setProperty('--accent-ink', inkFor(theme.accent)); }
   else { root.style.removeProperty('--accent'); root.style.removeProperty('--accent-ink'); }
@@ -184,50 +189,112 @@ function cards(name, items) {
 }
 const loading = '<div class="empty"><span class="spin"></span><p>Cargando…</p></div>';
 
-/* ============ inicio: categorías ============ */
+/* ============ inicio: categorías, tendencias y artistas ============ */
 const CATS = [
-  { id: 'trend', name: 'Tendencias', icon: 'flame', q: 'tendencias de hoy', title: 'Videos en tendencia' },
-  { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music' },
-  { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos' },
-  { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias' },
-  { id: 'fashion', name: 'Moda', icon: 'hanger', q: 'moda tendencias', title: 'Moda' },
-  { id: 'learn', name: 'Aprendizaje', icon: 'cap', q: 'aprende curso explicado', title: 'Aprendizaje' },
-  { id: 'sports', name: 'Deportes', icon: 'ball', q: 'deportes resumen', title: 'Deportes' }
+  { id: 'trend', name: 'Tendencias', icon: 'flame', q: 'tendencias de hoy', title: 'Tendencias ahora', sub: 'Lo más visto hoy en YouTube', dot: '#F2637E' },
+  { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music', sub: '', dot: '#39D0C3' },
+  { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos', sub: 'Partidas y novedades', dot: '#9B7BFF' },
+  { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias', sub: 'Lo último de hoy', dot: '#69B7FF' },
+  { id: 'fashion', name: 'Moda', icon: 'hanger', q: 'moda tendencias', title: 'Moda', sub: 'Tendencias y estilo', dot: '#FF7AB6' },
+  { id: 'learn', name: 'Aprendizaje', icon: 'cap', q: 'aprende curso explicado', title: 'Aprendizaje', sub: 'Cursos y explicaciones', dot: '#F5C044' },
+  { id: 'sports', name: 'Deportes', icon: 'ball', q: 'deportes resumen', title: 'Deportes', sub: 'Resúmenes y jugadas', dot: '#7FD36B' }
 ];
+// Avatar sin foto: iniciales sobre un degradado cuyo tono sale del nombre (siempre el mismo para el mismo artista).
+const hueOf = s => [...String(s || '')].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % 360;
+const avStyle = s => { const h = hueOf(s); return `background:linear-gradient(135deg,hsl(${h} 80% 64%),hsl(${(h + 35) % 360} 62% 40%))`; };
+const initials = s => { const w = String(s || '?').replace(/\s*-\s*topic$/i, '').trim().split(/\s+/).filter(Boolean); return /[぀-鿿가-힯]/.test(w[0] || '') ? [...w[0]][0] : w.slice(0, 2).map(x => [...x][0]).join('').toUpperCase(); };
+// portadas de YouTube Music en tamaño grande
+const bigArt = u => String(u || '').replace(/=w\d+-h\d+/, '=w544-h544');
+
 let feedKey = '';
-function markFeed(key, title) {
+function markFeed(key, title, sub) {
   feedKey = key;
-  $$('#cats .cat, #subs .chip-btn').forEach(b => { const on = b.dataset.feed === key; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  $('#feedTitle').textContent = title; $('#feedError').hidden = true;
-  $('#feed').hidden = key === 'music'; $('#musicHome').hidden = key !== 'music';
+  $$('#cats [data-feed], #railCats [data-feed], #artistRow [data-feed], #favRow [data-feed]').forEach(b => { const on = b.dataset.feed === key; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('#feedTitle').textContent = title; $('#feedSub').textContent = sub || ''; $('#feedError').hidden = true;
+  const music = key === 'music';
+  $('#feed').hidden = music; $('#musicHome').hidden = !music; $('#feedRest').hidden = true; $('#feedMore').hidden = true;
+  $('#songsBox').hidden = music || !(lists.homeSongs || []).length;
 }
-async function loadFeed(key, q, title) {
-  markFeed(key, title); $('#feed').innerHTML = loading;
+// Tendencias: la primera tarjeta grande y cuatro pequeñas; el resto, al pulsar «Ver más».
+function mosaic(name, items) {
+  lists[name] = items;
+  return items.slice(0, 5).map((r, i) => `
+    <article class="mcard${i === 0 ? ' big' : ''}">
+      <button class="mc-hit" data-watch="${name}:${i}" aria-label="Ver ${esc(r.title)}"></button>
+      ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy">` : ''}
+      <span class="mc-shade"></span>
+      ${r.duration ? `<span class="mc-pill mc-dur">${ic('clock')}${fmtDur(r.duration)}</span>` : ''}
+      <div class="mc-foot">
+        <span class="mc-av" style="${avStyle(r.channel)}" aria-hidden="true">${esc(initials(r.channel))}</span>
+        <span class="mc-txt"><b>${esc(r.title)}</b><small>${esc(r.channel || '')}</small></span>
+        ${i === 0 && r.views ? `<span class="mc-pill">${ic('eye')}${fmtCount(r.views)}</span>` : ''}
+        <button class="mc-dl" data-qv="${name}:${i}" aria-label="Descargar el audio de ${esc(r.title)}" title="Descargar el audio">${ic('download')}${i === 0 ? '<span>Descargar</span>' : ''}</button>
+      </div>
+    </article>`).join('');
+}
+async function loadFeed(key, q, title, sub) {
+  markFeed(key, title, sub); $('#feed').innerHTML = loading; $('#feedRest').innerHTML = '';
   try {
     const { results } = await api('/api/search?q=' + encodeURIComponent(q));
     if (feedKey !== key) return;
-    $('#feed').innerHTML = results.length ? cards('feed', results) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
-    paintIcons($('#feed'));
+    $('#feed').innerHTML = results.length ? mosaic('feed', results) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
+    const rest = results.slice(5);
+    $('#feedRest').innerHTML = rest.length ? cards('feedRest', rest) : '';
+    $('#feedMore').hidden = !rest.length; $('#feedMore').textContent = 'Ver más';
+    paintIcons($('#feed')); paintIcons($('#feedRest'));
   } catch (e) { if (feedKey !== key) return; $('#feed').innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
 }
 function renderCats() {
-  $('#cats').innerHTML = CATS.map(c => `<button class="cat" data-feed="${c.id}" aria-pressed="false">${ic(c.icon)}<span>${c.name}</span></button>`).join('');
+  $('#cats').innerHTML = CATS.map(c => `<button class="chip-btn cat" data-feed="${c.id}" aria-pressed="false">${ic(c.icon)}<span>${c.name}</span></button>`).join('');
+  $('#railCats').innerHTML = CATS.map(c => `<button class="rcat" data-feed="${c.id}" aria-pressed="false"><i class="rdot" style="background:${c.dot}"></i>${c.name}</button>`).join('');
   paintIcons($('#cats'));
 }
 // canales a los que te suscribiste (solo en este equipo)
 // cada canal es { name, url, avatar } (las versiones anteriores guardaban solo el nombre)
 const getSubs = () => store.get('subs', []).map(s => (typeof s === 'string' ? { name: s, url: '', avatar: '' } : s));
 const avatarImg = (src, cls) => src ? `<img class="${cls}" src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : '';
+// Fila de artistas: primero tus canales (con su foto) y después los artistas de tu biblioteca.
 function renderSubs() {
-  const subs = getSubs();
-  $('#subsRow').hidden = !subs.length;
-  $('#subs').innerHTML = subs.map((s, i) => `<button class="chip-btn sub-chip" data-feed="sub:${i}" aria-pressed="${feedKey === 'sub:' + i}"><span class="mini-av" aria-hidden="true">${esc(s.name.trim().charAt(0).toUpperCase())}${avatarImg(s.avatar, '')}</span>${esc(s.name)}</button>`).join('');
-  $$('#subs .chip-btn').forEach(b => b.classList.toggle('on', b.dataset.feed === feedKey));
+  const subs = getSubs().map((s, i) => ({ name: s.name, avatar: s.avatar, feed: 'sub:' + i }));
+  const seen = new Set(subs.map(s => s.name.toLowerCase())), lib = [];
+  for (const f of state.files) {
+    for (const a of String(f.artist || '').split(/\s*,\s*/)) {
+      const name = a.replace(/\s*-\s*topic$/i, '').trim();
+      if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); lib.push({ name, q: name }); }
+    }
+  }
+  const all = [...subs, ...lib].slice(0, 30);
+  const btn = (a, cls) => `<button class="${cls}" ${a.feed ? `data-feed="${a.feed}" aria-pressed="${feedKey === a.feed}"` : `data-asearch="${esc(a.q)}"`} title="${esc(a.name)}">
+      <span class="ring" style="--h:${hueOf(a.name)}"><span class="av" style="${avStyle(a.name)}">${esc(initials(a.name))}${avatarImg(a.avatar, '')}</span></span>${cls === 'artist' ? `<span class="an">${esc(a.name)}</span>` : ''}</button>`;
+  $('#artistBox').hidden = !all.length; $('#favBox').hidden = !all.length;
+  $('#artistRow').innerHTML = all.map(a => btn(a, 'artist')).join('');
+  $('#favRow').innerHTML = all.slice(0, 5).map(a => btn(a, 'fav')).join('');
+  requestAnimationFrame(() => { const r = $('#artistRow'); $('#artistMore').hidden = r.scrollWidth <= r.clientWidth + 4; });
 }
 function runFeed(key) {
-  if (key.startsWith('sub:')) { const s = getSubs()[+key.slice(4)]; if (s) loadFeed(key, s.name, s.name); return; }
+  if (key.startsWith('sub:')) { const s = getSubs()[+key.slice(4)]; if (s) loadFeed(key, s.name, s.name, 'Videos del canal'); return; }
   if (key === 'music') return loadMusicHome();
-  const c = CATS.find(x => x.id === key); if (c) loadFeed(c.id, c.q, c.title);
+  const c = CATS.find(x => x.id === key); if (c) loadFeed(c.id, c.q, c.title, c.sub);
+}
+// «Canciones del momento»: las cuatro primeras en tendencia de YouTube Music, con descarga rápida.
+async function loadSongCards() {
+  try {
+    const s = ((await api('/api/music/explore')).trending || []).slice(0, 4);
+    lists.homeSongs = s;
+    $('#songCards').innerHTML = s.map((x, i) => `
+      <article class="mcard song">
+        <button class="mc-hit" data-song="homeSongs:${i}" aria-label="Ver ${esc(x.title)}"></button>
+        ${x.thumbnail ? `<img src="${esc(bigArt(x.thumbnail))}" alt="" loading="lazy">` : ''}
+        <span class="mc-shade"></span>
+        <button class="mc-dl round" data-qdl="homeSongs:${i}" aria-label="Descargar el audio de ${esc(x.title)}" title="Descargar el audio">${ic('download')}</button>
+        <div class="mc-foot">
+          <span class="mc-av" style="${avStyle(artistsOf(x))}" aria-hidden="true">${esc(initials(artistsOf(x)))}</span>
+          <span class="mc-txt"><b>${esc(x.title)}</b><small>${esc(artistsOf(x))}</small></span>
+        </div>
+      </article>`).join('');
+    paintIcons($('#songCards'));
+    $('#songsBox').hidden = !s.length || feedKey === 'music';
+  } catch { $('#songsBox').hidden = true; }
 }
 
 /* ============ YouTube Music: canciones, álbumes y artistas ============ */
@@ -545,7 +612,8 @@ async function loadJobs() {
       if (prevStatus[j.id] && prevStatus[j.id] !== 'done' && j.status === 'done') { toast('Listo: ' + j.title); loadFiles(); }
       prevStatus[j.id] = j.status;
     }
-    $('#navDot').hidden = !jobs.some(j => ACTIVE.includes(j.status));
+    const active = jobs.filter(j => ACTIVE.includes(j.status)).length;
+    for (const el of [$('#navDot'), $('#topCount')]) { el.hidden = !active; el.textContent = active > 9 ? '9+' : String(active); }
     if ($('#view-downloads').classList.contains('active')) renderJobs();
   } catch { /* servidor no disponible */ }
 }
@@ -577,7 +645,7 @@ function renderJobs() {
 
 /* ============ biblioteca ============ */
 async function loadFiles() {
-  try { state.files = await api('/api/files'); renderFiles(); } catch { /* sin servidor */ }
+  try { state.files = await api('/api/files'); renderFiles(); renderSubs(); paintAccountButton(); } catch { /* sin servidor */ }
 }
 // portada de un archivo: la guardada junto a él, o la miniatura del sitio
 const coverOf = f => (f.cover ? '/files/' + encodeURIComponent(f.cover) : f.thumbnail || '');
@@ -752,7 +820,7 @@ $('#btnSub').addEventListener('click', () => {
   const name = $('#wChannel').textContent; if (!name) return;
   const subs = getSubs(), on = subs.some(s => s.name === name);
   store.set('subs', on ? subs.filter(s => s.name !== name) : [...subs, { name, url: chan.url, avatar: chan.avatar }]);
-  paintSub(); renderSubs(); toast(on ? 'Ya no sigues a ' + name : 'Siguiendo a ' + name + ': aparece en Inicio → Tus canales');
+  paintSub(); renderSubs(); toast(on ? 'Ya no sigues a ' + name : 'Siguiendo a ' + name + ': aparece en la fila de artistas del Inicio');
 });
 $('#btnMore').addEventListener('click', () => collapseDesc($('#descBox').classList.contains('open')));
 
@@ -817,11 +885,13 @@ function fitBrowser() {
 /* ============ cuenta (Google) ============ */
 const account = { user: null, configured: false, redirectUri: '', waiting: false };
 const G_LOGO = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.4 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2 1.4-4.7 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
+// Tarjeta de perfil de la barra superior: foto o inicial, nombre y cuántas canciones hay en la biblioteca.
 function paintAccountButton() {
-  const b = $('#btnAccount'), u = account.user;
+  const b = $('#btnAccount'), u = account.user, songs = state.files.filter(f => f.kind === 'audio').length;
+  const name = u ? u.name.split(' ')[0] : 'Invitado';
   b.classList.toggle('has-user', !!u);
-  if (u && u.picture) b.innerHTML = `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">`;
-  else b.textContent = u ? u.name.split(' ')[0] : 'Iniciar sesión';
+  b.innerHTML = `<span class="me-av" style="${avStyle(name)}">${esc(initials(name))}${u && u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
+    <span class="me-txt"><b>${esc(name)}</b><small>${!u && account.configured ? 'Iniciar sesión' : 'Biblioteca · ' + songs + (songs === 1 ? ' canción' : ' canciones')}</small></span>`;
   b.setAttribute('aria-label', u ? 'Cuenta de ' + u.name : 'Iniciar sesión y usar desde el teléfono');
 }
 function renderAccount() {
@@ -893,8 +963,13 @@ document.addEventListener('click', async ev => {
   if (t.dataset.go) return show(t.dataset.go);
   if (t.dataset.view) return show(t.dataset.view);
   if (t.dataset.watch) { const [name, i] = t.dataset.watch.split(':'), r = lists[name][+i]; if (r) return openWatch(r, currentView === 'watch' ? undefined : currentView); }
-  if (t.dataset.feed) return runFeed(t.dataset.feed);
+  if (t.dataset.feed) { if (currentView !== 'home') show('home'); return runFeed(t.dataset.feed); }
+  if (t.dataset.asearch) { inp.value = t.dataset.asearch; $('#btnClear').hidden = false; return search(t.dataset.asearch, 'song'); }
   const item = attr => { const [name, i] = t.dataset[attr].split(':'); return (lists[name] || [])[+i]; };
+  // descarga rápida del audio de un video del inicio
+  if (t.dataset.qv) { const r = item('qv'); if (r) return quickAudio([{ url: r.url, title: r.title, artists: r.channel ? [r.channel] : [], thumbnail: r.thumbnail }]); }
+  if (t.id === 'feedMore') { const rest = $('#feedRest'); rest.hidden = !rest.hidden; t.textContent = rest.hidden ? 'Ver más' : 'Ver menos'; return; }
+  if (t.id === 'artistMore') return $('#artistRow').scrollBy({ left: $('#artistRow').clientWidth * 0.8, behavior: 'smooth' });
   if (t.dataset.song) { const s = item('song'); if (s) return openWatch(songToWatch(s), currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.qdl) { const s = item('qdl'); if (s) return quickAudio([s]); }
   if (t.dataset.album) { const a = item('album'); if (a) return openAlbum(a.id); }
@@ -1001,9 +1076,9 @@ addEventListener('focus', checkClip); document.addEventListener('visibilitychang
 $('#sitesGrid').innerHTML = SITES.map(([n, u]) => `<button class="site" data-open="${u}"><b>${n[0]}</b>${n}</button>`).join('');
 if (!desktop) $('#sitesHint').textContent = 'Se abren en otra pestaña: copia el enlace del video y pégalo en la barra de arriba. (Para abrirlos dentro de Tonea usa la app de escritorio.)';
 applyTheme(); renderCats(); renderSubs(); paintIcons(); loadAccount();
-setWide(store.get('wide', false));
+setWide(store.get('wide', true));
 booted = true; checkClip();
-runFeed('trend');
+runFeed('trend'); loadSongCards();
 setInterval(loadJobs, 1200); loadJobs(); loadFiles();
 const startView = location.hash.slice(1);
 if (['home', 'explore', 'downloads', 'library', 'history', 'browser'].includes(startView) && !(startView === 'browser' && !desktop)) show(startView);

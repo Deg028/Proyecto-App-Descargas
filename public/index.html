@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es" data-theme="grafito">
+<html lang="es" data-theme="tonea">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1C1D20">
+<meta name="theme-color" content="#15141B">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,7 +12,7 @@
 <title>Tonea · Descarga videos y MP3 con un enlace</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,9 +22,14 @@
     <button class="rail-menu" id="btnMenu" aria-label="Mostrar los nombres del menú" aria-expanded="false"><i data-icon="menu"></i><span class="logo"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tonea</span></button>
     <button data-view="home" class="on" title="Inicio"><i data-icon="home"></i><span>Inicio</span></button>
     <button data-view="explore" title="Explorar"><i data-icon="compass"></i><span>Explorar</span></button>
-    <button data-view="downloads" title="Descargas"><i data-icon="stack"></i><span>Descargas</span><b class="dot" id="navDot" hidden></b></button>
-    <button data-view="library" title="Biblioteca"><i data-icon="playlist"></i><span>Biblioteca</span></button>
-    <button data-view="history" title="Historial"><i data-icon="history"></i><span>Historial</span></button>
+    <button data-view="downloads" title="Descargas"><i data-icon="download"></i><span>Descargas</span><b class="dot" id="navDot" hidden></b></button>
+    <button data-view="library" title="Biblioteca"><i data-icon="library"></i><span>Biblioteca</span></button>
+    <button data-view="history" title="Historial"><i data-icon="clock"></i><span>Historial</span></button>
+    <!-- solo con el menú ancho -->
+    <div class="rail-extra">
+      <div class="rail-sec" id="favBox" hidden><span class="rail-label">Artistas favoritos</span><div class="fav-row" id="favRow"></div></div>
+      <div class="rail-sec"><span class="rail-label">Categorías</span><div class="rail-cats" id="railCats" role="group" aria-label="Categorías"></div></div>
+    </div>
   </nav>
 
   <header class="top">
@@ -36,24 +41,39 @@
       <button type="button" class="bar-btn" id="btnPaste" aria-label="Pegar el enlace copiado" title="Pegar enlace"><i data-icon="clipboard"></i></button>
     </form>
     <div class="top-actions">
-      <button class="icon-btn" id="btnTheme" aria-label="Cambiar tema y color"><i data-icon="palette"></i></button>
+      <button class="icon-btn ghost" data-view="downloads" id="btnQueue" aria-label="Descargas"><i data-icon="download"></i><b class="badge" id="topCount" hidden></b></button>
+      <button class="icon-btn ghost" id="btnTheme" aria-label="Cambiar tema y color"><i data-icon="palette"></i></button>
       <button class="sign-btn" id="btnAccount">Iniciar sesión</button>
     </div>
   </header>
 
   <main id="main" tabindex="-1">
     <!-- INICIO -->
-    <section id="view-home" class="view active" aria-label="Inicio">
+    <section id="view-home" class="view active home" aria-label="Inicio">
       <button type="button" class="paste-chip" id="pasteChip" hidden><i data-icon="clipboard"></i><span>Abrir el enlace copiado <b id="pasteHost"></b></span></button>
-      <div class="panel cats-panel">
-        <div class="cats" id="cats" role="group" aria-label="Categorías"></div>
-        <div class="subs" id="subsRow" hidden><span class="label">Tus canales</span><div class="chips" id="subs"></div></div>
+      <!-- tus canales y los artistas de tu biblioteca -->
+      <div class="artists" id="artistBox" hidden>
+        <div class="artist-row" id="artistRow"></div>
+        <button class="round-btn artist-more" id="artistMore" aria-label="Ver más artistas" hidden><i data-icon="forward"></i></button>
       </div>
-      <section class="panel">
-        <h1 class="feed-title" id="feedTitle">Videos en tendencia</h1>
+      <!-- en el teléfono y con el menú estrecho, las categorías van aquí -->
+      <div class="cats" id="cats" role="group" aria-label="Categorías"></div>
+      <section class="hsec">
+        <div class="hsec-head">
+          <div class="hsec-title"><h1 id="feedTitle">Tendencias ahora</h1><span class="muted" id="feedSub"></span></div>
+          <button class="see-more" id="feedMore" hidden>Ver más</button>
+        </div>
         <p class="error" id="feedError" role="alert" hidden></p>
-        <div id="feed" class="vgrid"></div>
+        <div id="feed" class="mosaic"></div>
+        <div id="feedRest" class="vgrid" hidden></div>
         <div id="musicHome" class="music-home" hidden></div>
+      </section>
+      <section class="hsec" id="songsBox" hidden>
+        <div class="hsec-head">
+          <div class="hsec-title"><h2>Canciones del momento</h2><span class="muted">En tendencia en YouTube Music</span></div>
+          <button class="see-more" data-feed="music">Ver más</button>
+        </div>
+        <div id="songCards" class="song-cards"></div>
       </section>
     </section>
 

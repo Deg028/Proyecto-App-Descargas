@@ -1,6 +1,6 @@
 # Tonea
 
-Pega un enlace, elige **video o MP3**, formato y calidad, y descarga. Tema oscuro coral (basado en tu referencia) y 6 temas intercambiables.
+Pega un enlace, elige **video o MP3**, formato y calidad, y descarga. Tema «Noche coral» (grafito profundo con acento coral) y 11 temas más para elegir. El Inicio muestra tus artistas, un mosaico de tendencias con descarga rápida del audio y las canciones del momento.
 
 ## Cómo abrirla
 
