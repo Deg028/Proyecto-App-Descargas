@@ -576,7 +576,14 @@ body.has-player main { padding-bottom: 120px; }
 .pb-txt b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .pb-ctrls, .np-ctrls { display: flex; align-items: center; gap: 6px; }
-.pb-side { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.pb-side { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+/* Lo de la derecha se va ocultando según el ancho de la propia barra (no de la ventana: el menú ancho le quita 232 px),
+   para que nunca se monte sobre los controles: primero el volumen, luego el tiempo, luego letra y cola. */
+.pbar { container: pbar / inline-size; }
+@container pbar (max-width: 1080px) { #pbVol, .pb-side [data-pc="mute"] { display: none; } }
+@container pbar (max-width: 840px) { .pb-time { display: none; } }
+@container pbar (max-width: 700px) { .pb-side [data-pc="lyrics"], .pb-side [data-pc="queue"] { display: none; } }
+@container pbar (max-width: 560px) { .pb-ctrls [data-pc="shuffle"], .pb-ctrls [data-pc="repeat"] { display: none; } }
 .pb-btn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; }
 .pb-btn:hover { color: var(--ink); background: var(--surface2); }
 .pb-btn.on { color: var(--accent); }
