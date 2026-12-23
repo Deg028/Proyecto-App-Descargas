@@ -15,7 +15,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 | Pegar enlaces, descargar, biblioteca, temas | Sí | Sí |
 | Ver y buscar videos de YouTube con la interfaz de Tonea | Sí | Sí |
 | Abrir otros sitios (Vimeo, TikTok…) dentro de Tonea | **Sí** | No (los sitios bloquean mostrarse dentro de otra página) |
-| Inicio de sesión con Google | Sí | Sí |
+| Perfiles con PIN y Google | Sí | Sí |
 
 ## Descargas con yt-dlp (YouTube, listas y otros sitios)
 
@@ -55,24 +55,29 @@ Los datos salen de yt-dlp o, si pones `YOUTUBE_API_KEY` en `.env` (YouTube Data 
 
 En **Explorar** (o con *Abrir YouTube* en Inicio) los sitios se abren en el navegador integrado, sin ventanas aparte. Entra al video que quieras y pulsa **Descargar este video**: se analiza esa página y eliges formato y calidad. También puedes escribir una dirección o una búsqueda en la barra.
 
-## Inicio de sesión con Google (opcional)
+## Perfiles y Google (opcional)
 
-Sin cuenta se usa una biblioteca de invitado. Con cuenta, cada persona tiene su carpeta y sus descargas privadas. Necesitas crear credenciales (gratis):
+Al abrir Tonea aparece **¿Quién escucha?**: cada perfil tiene su nombre, su color, un PIN opcional de 4 cifras y su propia biblioteca.
+- **Entrada rápida:** se abre directamente en el último perfil usado, con *Continuar como…* y la tarjeta **Seguir escuchando** (la última canción, por donde iba). Abajo están los demás perfiles con cuántas canciones tienen, *Todos los perfiles* e *Invitado*.
+- **Carpetas:** el primer perfil que creas se queda con la biblioteca que ya había (`downloads/`); los siguientes usan `downloads/u_<id>`. Con perfiles creados, el invitado usa `downloads/u_guest`. Al borrar un perfil, sus canciones se quedan en el disco.
+- **PIN:** se guarda cifrado (scrypt) en `data/profiles.json`. Tras 5 intentos fallidos el perfil se bloquea 30 segundos. Editar o borrar un perfil con PIN pide el PIN.
+- **Cambiar de perfil:** icono de cuenta (arriba a la derecha) → *Cambiar de perfil*.
+
+### Vincular Google a un perfil
+
+Solo pone tu nombre y tu foto en el perfil. Se hace con un código que escribes en google.com/device, así que funciona igual desde el PC y desde el teléfono. Necesitas crear credenciales (gratis):
 
 1. Entra a <https://console.cloud.google.com/> y crea un proyecto.
 2. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**, añade tu correo como usuario de prueba.
-3. *Credenciales → Crear credenciales → ID de cliente de OAuth* → tipo **Aplicación web**.
-4. En *URI de redireccionamiento autorizados* añade exactamente: `http://localhost:3000/auth/google/callback`
-5. Copia `.env.example` a `.env` y pega el **ID de cliente** y el **secreto**:
+3. *Credenciales → Crear credenciales → ID de cliente de OAuth* → tipo **TV y dispositivos de entrada limitada**.
+4. Copia `.env.example` a `.env` y pega el **ID de cliente** y el **secreto**:
    ```
    GOOGLE_CLIENT_ID=...apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=...
    ```
-6. Reinicia Tonea y pulsa el icono de cuenta (arriba a la derecha) → *Continuar con Google*.
+5. Reinicia Tonea, abre tu perfil y pulsa el icono de cuenta → *Vincular con Google*. Escribe el código que aparece en google.com/device.
 
-El inicio de sesión se completa en tu navegador del sistema (Google no permite iniciar sesión dentro de vistas incrustadas) y la app se entera sola cuando terminas.
-
-Tonea solo recibe tu nombre, correo y foto para identificarte. Esa cuenta **no** da acceso a tus datos de YouTube.
+Tonea solo recibe tu nombre, correo y foto. Esa cuenta **no** da acceso a tus datos de YouTube.
 
 ## Dónde está la app de escritorio y cómo depurarla
 

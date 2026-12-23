@@ -54,9 +54,11 @@ window.player = (() => {
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
     order = [start, ...rest]; pos = 0;
   }
-  function playList(list, start) {
+  // at: segundo por el que empezar (para «Seguir escuchando»)
+  function playList(list, start, at) {
     if (!list.length) return;
     queue = list.slice(); buildOrder(start); load(true);
+    if (at > 1) media.addEventListener('loadedmetadata', () => { media.currentTime = Math.min(at, (media.duration || at) - 1); }, { once: true });
     $('#pbar').hidden = false; document.body.classList.add('has-player');
   }
   function load(autoplay) {
@@ -244,8 +246,10 @@ window.player = (() => {
   }
 
   /* ---- eventos ---- */
+  const progress = force => { if (window.onPlayProgress && cur() && media.currentTime > 1) onPlayProgress(cur(), media.currentTime, media.duration || 0, force); };
+  media.addEventListener('pause', () => progress(true));
   media.addEventListener('timeupdate', () => {
-    paintTime();
+    paintTime(); progress(false);
     if ('mediaSession' in navigator && media.duration && navigator.mediaSession.setPositionState) {
       try { navigator.mediaSession.setPositionState({ duration: media.duration, playbackRate: media.playbackRate, position: Math.min(media.currentTime, media.duration) }); } catch { /* duración aún desconocida */ }
     }

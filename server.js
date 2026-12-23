@@ -10,8 +10,9 @@ const { findLyrics, romanize, setSubtitleSource } = require('./lyrics');
 
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
-const DL = path.join(ROOT, 'downloads');
-const DATA = path.join(ROOT, 'data');
+// TONEA_DOWNLOADS y TONEA_DATA permiten usar otras carpetas (p. ej. para pruebas).
+const DL = process.env.TONEA_DOWNLOADS || path.join(ROOT, 'downloads');
+const DATA = process.env.TONEA_DATA || path.join(ROOT, 'data');
 
 // Carga opcional de variables desde .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUBLIC_URL, PORT, HOST)
 try {
@@ -49,17 +50,33 @@ function readCookie(req, name) {
   const c = (req.headers.cookie || '').split(/;\s*/).find(x => x.startsWith(name + '='));
   return c ? decodeURIComponent(c.slice(name.length + 1)) : null;
 }
+// ---------- perfiles locales ----------
+// Cada perfil tiene nombre, color, PIN opcional y su propia carpeta. El primero que se crea se queda con la biblioteca
+// que ya había (la carpeta común); los demás usan downloads/u_<id>. Con perfiles creados, el invitado usa downloads/u_guest.
+const PROF_FILE = path.join(DATA, 'profiles.json');
+let profiles = { list: [], lastId: null };
+try { profiles = { list: [], lastId: null, ...JSON.parse(fs.readFileSync(PROF_FILE, 'utf8')) }; } catch { /* ninguno todavía */ }
+const saveProfiles = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(PROF_FILE, JSON.stringify(profiles, null, 1)); } catch { /* sin disco */ } };
+const profileById = id => profiles.list.find(p => p.id === id);
+const profileDir = p => (p.dir ? path.join(DL, p.dir) : DL);
+
 function getUser(req) {
   const sid = readCookie(req, 'tonea_sid'), s = sid && sessions[sid];
   if (!s) return null;
   if (Date.now() - s.created > SESSION_TTL) { delete sessions[sid]; saveSessions(); return null; }
+  if (s.profile) {
+    const p = profileById(s.profile);
+    return p ? { id: p.id, name: p.name, color: p.color, picture: (p.google && p.google.picture) || '', email: (p.google && p.google.email) || '', profile: true } : null;
+  }
   return s.user;
 }
-// Cada usuario con sesión tiene su propia carpeta; sin sesión se usa la carpeta común (invitado).
+// Cada usuario con sesión tiene su propia carpeta; sin sesión se usa la carpeta de invitado.
 function userDir(req) {
   const u = getUser(req);
-  if (!u) return DL;
-  const d = path.join(DL, 'u_' + u.id);
+  let d;
+  if (u && u.profile) d = profileDir(profileById(u.id));
+  else if (u) d = path.join(DL, 'u_' + u.id);
+  else d = profiles.list.length ? path.join(DL, 'u_guest') : DL;
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
@@ -173,8 +190,150 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
+const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
+const publicProfile = p => ({
+  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, picture: (p.google && p.google.picture) || '',
+  songs: songsIn(profileDir(p)), last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file)) ? p.last : null
+});
+function startSession(res, p) {
+  const sid = b64u(crypto.randomBytes(32));
+  sessions[sid] = { profile: p.id, created: Date.now() }; saveSessions();
+  p.lastUsed = Date.now(); profiles.lastId = p.id; saveProfiles();
+  res.setHeader('Set-Cookie', `tonea_sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}`);
+}
+// Comprueba el PIN de un perfil. Tras 5 fallos seguidos, el perfil queda bloqueado 30 segundos.
+function checkPin(p, pin) {
+  if (!p.pin) return null;
+  const now = Date.now();
+  if (p.lockUntil && now < p.lockUntil) return `Demasiados intentos. Espera ${Math.ceil((p.lockUntil - now) / 1000)} s.`;
+  const a = Buffer.from(hashPin(pin || '', p.pin.salt), 'hex'), b = Buffer.from(p.pin.hash, 'hex');
+  if (/^\d{4}$/.test(String(pin || '')) && crypto.timingSafeEqual(a, b)) { p.fails = 0; return null; }
+  p.fails = (p.fails || 0) + 1;
+  if (p.fails >= 5) { p.fails = 0; p.lockUntil = now + 30000; }
+  return 'PIN incorrecto.';
+}
+function readProfileFields(b, p) {
+  const name = String(b.name || '').trim().slice(0, 24);
+  if (b.name !== undefined && !name) return 'Escribe un nombre.';
+  if (name && profiles.list.some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) return 'Ya hay un perfil con ese nombre.';
+  if (b.newPin !== undefined && b.newPin !== null && !/^\d{4}$/.test(String(b.newPin))) return 'El PIN debe tener 4 cifras.';
+  if (name) p.name = name;
+  if (COLORS.includes(b.color)) p.color = b.color;
+  if (b.newPin === null) p.pin = null;
+  else if (b.newPin !== undefined) { const salt = b64u(crypto.randomBytes(16)); p.pin = { salt, hash: hashPin(b.newPin, salt) }; }
+  return null;
+}
+
+app.get('/api/profiles', (req, res) => {
+  const u = getUser(req);
+  res.json({ profiles: profiles.list.map(publicProfile), current: u && u.profile ? u.id : null, lastId: profiles.lastId, google: !!G.id,
+    guestSongs: songsIn(profiles.list.length ? path.join(DL, 'u_guest') : DL) });
+});
+app.post('/api/profiles', (req, res) => {
+  if (profiles.list.length >= 12) return res.status(400).json({ error: 'Ya hay 12 perfiles, el máximo.' });
+  const p = { id: b64u(crypto.randomBytes(6)), name: '', color: 'coral', pin: null, google: null, dir: '', created: Date.now(), lastUsed: 0, last: null };
+  const err = readProfileFields({ ...req.body, name: (req.body && req.body.name) || '' }, p);
+  if (err) return res.status(400).json({ error: err });
+  p.dir = profiles.list.length ? 'u_' + p.id : '';   // el primero adopta la biblioteca que ya había
+  profiles.list.push(p);
+  startSession(res, p);
+  res.status(201).json(publicProfile(p));
+});
+app.post('/api/profiles/:id/login', (req, res) => {
+  const p = profileById(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
+  const err = checkPin(p, req.body && req.body.pin);
+  if (err) { saveProfiles(); return res.status(403).json({ error: err }); }
+  startSession(res, p);
+  res.json(publicProfile(p));
+});
+// Editar o borrar un perfil pide su PIN (si lo tiene), aunque sea el perfil abierto.
+app.patch('/api/profiles/:id', (req, res) => {
+  const p = profileById(req.params.id), b = req.body || {};
+  if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
+  const bad = checkPin(p, b.pin);
+  if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
+  const err = readProfileFields(b, p);
+  if (err) return res.status(400).json({ error: err });
+  if (b.google === false) p.google = null;
+  saveProfiles();
+  res.json(publicProfile(p));
+});
+// Borrar un perfil no borra sus canciones: la carpeta se queda en el disco.
+app.delete('/api/profiles/:id', (req, res) => {
+  const p = profileById(req.params.id), b = req.body || {};
+  if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
+  const bad = checkPin(p, b.pin);
+  if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
+  profiles.list = profiles.list.filter(x => x !== p);
+  if (profiles.lastId === p.id) profiles.lastId = null;
+  for (const [k, s] of Object.entries(sessions)) if (s.profile === p.id) delete sessions[k];
+  saveProfiles(); saveSessions();
+  res.json({ ok: true });
+});
+// Lo último que sonó, para «Seguir escuchando».
+app.post('/api/profiles/me/last', (req, res) => {
+  const u = getUser(req), b = req.body || {};
+  if (!u || !u.profile) return res.json({ ok: false });
+  const p = profileById(u.id), file = path.basename(String(b.file || ''));
+  if (!file || !fs.existsSync(path.join(profileDir(p), file))) return res.status(400).json({ error: 'Archivo no encontrado.' });
+  p.last = { file, title: String(b.title || '').slice(0, 200), artist: String(b.artist || '').slice(0, 200), pos: Math.max(0, +b.pos || 0), duration: Math.max(0, +b.duration || 0), at: Date.now() };
+  saveProfiles();
+  res.json({ ok: true });
+});
+
+// Vincular Google a un perfil con un código (google.com/device): funciona también desde el teléfono, sin redirecciones.
+const links = new Map();   // handle -> { profile, device, interval, expires, status, error }
+app.post('/api/profiles/me/google', async (req, res) => {
+  const u = getUser(req);
+  if (!u || !u.profile) return res.status(401).json({ error: 'Abre primero tu perfil.' });
+  if (!G.id) return res.status(503).json({ error: 'Falta configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET (mira el README).' });
+  try {
+    const r = await fetch('https://oauth2.googleapis.com/device/code', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: G.id, scope: 'openid email profile' }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error_description || d.error || 'Google no dio un código.');
+    const handle = b64u(crypto.randomBytes(12));
+    const l = { profile: u.id, device: d.device_code, interval: (d.interval || 5) * 1000, expires: Date.now() + d.expires_in * 1000, status: 'waiting', error: '' };
+    links.set(handle, l);
+    pollGoogle(handle);
+    res.json({ handle, code: d.user_code, url: d.verification_url || 'https://www.google.com/device', expires: l.expires });
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
+async function pollGoogle(handle) {
+  const l = links.get(handle);
+  if (!l || l.status !== 'waiting') return;
+  if (Date.now() > l.expires) { l.status = 'error'; l.error = 'El código caducó. Pide otro.'; return; }
+  await new Promise(r => setTimeout(r, l.interval));
+  try {
+    const body = new URLSearchParams({ client_id: G.id, device_code: l.device, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+    if (G.secret) body.set('client_secret', G.secret);
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    const t = await r.json();
+    if (t.error === 'authorization_pending') return pollGoogle(handle);
+    if (t.error === 'slow_down') { l.interval += 5000; return pollGoogle(handle); }
+    if (!r.ok || !t.id_token) throw new Error(t.error === 'access_denied' ? 'Cancelaste la vinculación.' : t.error_description || t.error || 'Google rechazó la vinculación.');
+    const c = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url').toString());
+    if (c.aud !== G.id || !/^(https:\/\/)?accounts\.google\.com$/.test(c.iss)) throw new Error('La respuesta de Google no es válida.');
+    const p = profileById(l.profile);
+    if (!p) throw new Error('El perfil ya no existe.');
+    p.google = { name: c.name || '', email: c.email || '', picture: c.picture || '' };
+    saveProfiles();
+    l.status = 'done';
+  } catch (e) { l.status = 'error'; l.error = e.message; }
+}
+app.get('/api/profiles/me/google/:handle', (req, res) => {
+  const l = links.get(req.params.handle), u = getUser(req);
+  if (!l || !u || l.profile !== u.id) return res.status(404).json({ error: 'No existe esa vinculación.' });
+  if (l.status !== 'waiting') links.delete(req.params.handle);
+  res.json({ status: l.status, error: l.error, profile: l.status === 'done' ? publicProfile(profileById(l.profile)) : null });
+});
+
 setInterval(() => {
   const now = Date.now();
+  for (const [k, v] of links) if (now > v.expires + 60000) links.delete(k);
   for (const [k, v] of pending) if (now - v.created > 600000) pending.delete(k);
   for (const [k, v] of pairs) if (now - v.created > 600000) pairs.delete(k);
 }, 60000).unref();

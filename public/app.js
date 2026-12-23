@@ -882,35 +882,8 @@ function fitBrowser() {
   paintIcons($('#view-browser'));
 }
 
-/* ============ cuenta (Google) ============ */
-const account = { user: null, configured: false, redirectUri: '', waiting: false };
-const G_LOGO = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.4 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2 1.4-4.7 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
-// Tarjeta de perfil de la barra superior: foto o inicial, nombre y cuántas canciones hay en la biblioteca.
-function paintAccountButton() {
-  const b = $('#btnAccount'), u = account.user, songs = state.files.filter(f => f.kind === 'audio').length;
-  const name = u ? u.name.split(' ')[0] : 'Invitado';
-  b.classList.toggle('has-user', !!u);
-  b.innerHTML = `<span class="me-av" style="${avStyle(name)}">${esc(initials(name))}${u && u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
-    <span class="me-txt"><b>${esc(name)}</b><small>${!u && account.configured ? 'Iniciar sesión' : 'Biblioteca · ' + songs + (songs === 1 ? ' canción' : ' canciones')}</small></span>`;
-  b.setAttribute('aria-label', u ? 'Cuenta de ' + u.name : 'Iniciar sesión y usar desde el teléfono');
-}
-function renderAccount() {
-  const u = account.user, el = $('#accountBody');
-  if (u) {
-    el.innerHTML = `<div class="acct">
-      <div class="acct-card"><span class="avatar">${u.picture ? `<img class="avatar" src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer">` : ic('user')}</span>
-        <span><div class="t">${esc(u.name)}</div><div class="m">${esc(u.email)}</div></span></div>
-      <p class="muted small">Tu biblioteca y tus descargas son privadas: solo las ves con esta cuenta.</p>
-      <button class="btn outline" id="btnLogout">Cerrar sesión</button></div>`;
-  } else {
-    el.innerHTML = `<div class="acct">
-      <p class="muted">Inicia sesión para tener tu propia biblioteca. Sin cuenta usas la biblioteca de invitado, compartida en este equipo.</p>
-      <button class="gbtn" id="btnGoogle" ${account.configured && !account.waiting ? '' : 'disabled'}>${account.waiting ? '<span class="spin"></span>Esperando a Google…' : G_LOGO + 'Continuar con Google'}</button>
-      ${account.waiting ? '<p class="muted small">Termina el inicio de sesión en el navegador que se abrió y vuelve aquí.</p>' : ''}
-      ${account.configured ? '' : `<div class="warn">El inicio de sesión con Google aún no está configurado. Crea un <b>ID de cliente OAuth</b> en Google Cloud, ponlo en <code>.env</code> como <code>GOOGLE_CLIENT_ID</code> y registra este URI de redirección: <code>${esc(account.redirectUri)}</code>. Los pasos están en el README.</div>`}</div>`;
-  }
-  paintIcons(el);
-}
+/* ============ cuenta ============ */
+// (perfiles, PIN y Google: profiles.js)
 // Enlace y QR para usar Tonea desde el teléfono (solo los da el servidor a este mismo PC: llevan la clave de acceso).
 async function loadPhone() {
   const el = $('#phoneBody');
@@ -929,36 +902,10 @@ $('#phoneBody').addEventListener('click', async e => {
   try { await navigator.clipboard.writeText(b.dataset.copy); toast('Enlace copiado'); } catch { toast('No se pudo copiar'); }
 });
 
-async function loadAccount() {
-  try { const s = await api('/api/auth/status'); account.user = s.user; account.configured = s.configured; account.redirectUri = s.redirectUri; } catch { /* sin servidor */ }
-  paintAccountButton();
-}
-async function googleLogin() {
-  try {
-    const { pair } = await api('/api/auth/pair', { method: 'POST' });
-    window.open('/auth/google?pair=' + encodeURIComponent(pair), '_blank', 'noopener');
-    account.waiting = true; renderAccount();
-    const t0 = Date.now();
-    const timer = setInterval(async () => {
-      try {
-        const r = await api('/api/auth/pair/' + pair);
-        if (r.done) { clearInterval(timer); account.waiting = false; account.user = r.user; paintAccountButton(); renderAccount(); toast('Hola, ' + r.user.name.split(' ')[0]); loadFiles(); loadJobs(); }
-        else if (r.expired || Date.now() - t0 > 600000) { clearInterval(timer); account.waiting = false; renderAccount(); }
-      } catch { clearInterval(timer); account.waiting = false; renderAccount(); }
-    }, 1500);
-  } catch (e) { toast(e.message); }
-}
-async function logout() {
-  try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ya cerrada */ }
-  account.user = null; paintAccountButton(); renderAccount(); toast('Sesión cerrada'); state.files = []; loadFiles(); loadJobs();
-}
-
 /* ============ eventos ============ */
 document.addEventListener('click', async ev => {
   const t = ev.target.closest('button, a, [data-go], [data-open]'); if (!t) return;
   if (t.dataset.open) { ev.preventDefault(); return openSite(t.dataset.open); }
-  if (t.id === 'btnGoogle') return googleLogin();
-  if (t.id === 'btnLogout') return logout();
   if (t.id === 'btnInfoRetry') { $('#dlState').innerHTML = '<span class="spin"></span>Leyendo formatos disponibles…'; return loadInfo(wCur); }
   if (t.dataset.go) return show(t.dataset.go);
   if (t.dataset.view) return show(t.dataset.view);
@@ -1075,7 +1022,7 @@ addEventListener('focus', checkClip); document.addEventListener('visibilitychang
 /* ============ arranque ============ */
 $('#sitesGrid').innerHTML = SITES.map(([n, u]) => `<button class="site" data-open="${u}"><b>${n[0]}</b>${n}</button>`).join('');
 if (!desktop) $('#sitesHint').textContent = 'Se abren en otra pestaña: copia el enlace del video y pégalo en la barra de arriba. (Para abrirlos dentro de Tonea usa la app de escritorio.)';
-applyTheme(); renderCats(); renderSubs(); paintIcons(); loadAccount();
+applyTheme(); renderCats(); renderSubs(); paintIcons(); initProfiles(); loadAccount();
 setWide(store.get('wide', true));
 booted = true; checkClip();
 runFeed('trend'); loadSongCards();

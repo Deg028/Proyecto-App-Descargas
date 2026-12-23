@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-label="Elegir perfil" hidden></div>
 <a class="skip" href="#main">Saltar al contenido</a>
 <div id="app">
   <nav class="rail" aria-label="Navegación principal">
@@ -364,6 +365,7 @@
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="profiles.js"></script>
 <script src="app.js"></script>
 <script src="player.js"></script>
 <script>if("serviceWorker"in navigator&&location.protocol!=="file:")addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
