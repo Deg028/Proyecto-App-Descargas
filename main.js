@@ -31,8 +31,10 @@ async function createWindow() {
     width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#191829', autoHideMenuBar: true, title: 'Tonea',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: !arg('shot') }
   });
-  // El inicio de sesión de Google se hace en el navegador del sistema (Google no permite iniciar sesión en vistas incrustadas).
-  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith(origin + '/auth/')) shell.openExternal(url); return { action: 'deny' }; });
+  // La página de Google para vincular un perfil (google.com/device) se abre en el navegador del sistema:
+  // Google no permite iniciar sesión en vistas incrustadas.
+  const GOOGLE_DEVICE = /^https:\/\/(www\.)?google\.com\/device(\/|\?|$)/i;
+  win.webContents.setWindowOpenHandler(({ url }) => { if (GOOGLE_DEVICE.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(origin)) e.preventDefault(); });
   win.webContents.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload; prefs.nodeIntegration = false; prefs.contextIsolation = true;

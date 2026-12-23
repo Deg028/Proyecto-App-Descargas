@@ -82,7 +82,7 @@ Tonea solo recibe tu nombre, correo y foto. Esa cuenta **no** da acceso a tus da
 
 ## Dónde está la app de escritorio y cómo depurarla
 
-La app vive en esta misma carpeta (`EscritorioAppDescarga`). No hay instalador: es la app de Electron del proyecto.
+La app vive en esta misma carpeta (`Tonea`). No hay instalador: es la app de Electron del proyecto.
 
 | Qué | Cómo |
 |---|---|

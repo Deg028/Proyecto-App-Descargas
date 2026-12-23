@@ -14,7 +14,7 @@ const BIN = path.join(ROOT, 'bin');
 const DL = process.env.TONEA_DOWNLOADS || path.join(ROOT, 'downloads');
 const DATA = process.env.TONEA_DATA || path.join(ROOT, 'data');
 
-// Carga opcional de variables desde .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PUBLIC_URL, PORT, HOST)
+// Carga opcional de variables desde .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PORT, HOST…)
 try {
   for (const l of fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/)) {
     const m = l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
@@ -33,18 +33,15 @@ fs.mkdirSync(DL, { recursive: true });
 const app = express();
 app.use(express.json({ limit: '300kb' })); // las listas envían hasta 200 elementos
 
-// ---------- cuentas (inicio de sesión con Google) ----------
-const PUBLIC_URL = (process.env.PUBLIC_URL || 'http://localhost:' + PORT).replace(/\/$/, '');
+// ---------- sesiones (qué perfil está abierto en cada navegador) ----------
+// Google solo se usa para poner nombre y foto en un perfil, con el flujo de dispositivo (ver «Vincular Google» más abajo).
 const G = { id: process.env.GOOGLE_CLIENT_ID || '', secret: process.env.GOOGLE_CLIENT_SECRET || '' };
-const REDIRECT = PUBLIC_URL + '/auth/google/callback';
 const SESS_FILE = path.join(DATA, 'sessions.json');
 const SESSION_TTL = 30 * 24 * 3600 * 1000;
 const b64u = b => Buffer.from(b).toString('base64url');
 let sessions = {};
 try { sessions = JSON.parse(fs.readFileSync(SESS_FILE, 'utf8')); } catch { /* primera vez */ }
 const saveSessions = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SESS_FILE, JSON.stringify(sessions)); } catch { /* sin disco */ } };
-const pending = new Map(); // state -> { pair, verifier, created }
-const pairs = new Map();   // pair -> { sid, created }
 
 function readCookie(req, name) {
   const c = (req.headers.cookie || '').split(/;\s*/).find(x => x.startsWith(name + '='));
@@ -72,15 +69,12 @@ function getUser(req) {
     const p = profileById(s.profile);
     return p ? { id: p.id, name: p.name, color: p.color, picture: pictureOf(p), email: (p.google && p.google.email) || '', profile: true } : null;
   }
-  return s.user;
+  return null;
 }
-// Cada usuario con sesión tiene su propia carpeta; sin sesión se usa la carpeta de invitado.
+// Cada perfil tiene su propia carpeta; sin perfil abierto se usa la carpeta de invitado.
 function userDir(req) {
   const u = getUser(req);
-  let d;
-  if (u && u.profile) d = profileDir(profileById(u.id));
-  else if (u) d = path.join(DL, 'u_' + u.id);
-  else d = profiles.list.length ? path.join(DL, 'u_guest') : DL;
+  const d = u ? profileDir(profileById(u.id)) : profiles.list.length ? path.join(DL, 'u_guest') : DL;
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
@@ -133,58 +127,6 @@ app.get('/api/lan', async (req, res) => {
     return { name: a.name, url, svg: await QR.toString(url, { type: 'svg', margin: 1, width: 200 }) };
   }));
   res.json({ exposed: true, links });
-});
-
-app.get('/api/auth/status', (req, res) => res.json({ configured: !!G.id, redirectUri: REDIRECT, user: getUser(req) }));
-
-app.post('/api/auth/pair', (req, res) => {
-  const pair = b64u(crypto.randomBytes(16));
-  pairs.set(pair, { sid: null, created: Date.now() });
-  res.json({ pair });
-});
-
-app.get('/auth/google', (req, res) => {
-  if (!G.id) return res.status(503).send(msgPage('Inicio de sesión no configurado', 'Falta GOOGLE_CLIENT_ID. Mira el README para crear las credenciales de Google.'));
-  const pair = String(req.query.pair || '');
-  if (!pairs.has(pair)) return res.status(400).send(msgPage('Solicitud caducada', 'Vuelve a Tonea y pulsa de nuevo "Iniciar sesión con Google".'));
-  const state = b64u(crypto.randomBytes(16)), verifier = b64u(crypto.randomBytes(32));
-  pending.set(state, { pair, verifier, created: Date.now() });
-  const q = new URLSearchParams({
-    client_id: G.id, redirect_uri: REDIRECT, response_type: 'code', scope: 'openid email profile', state,
-    code_challenge: b64u(crypto.createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', prompt: 'select_account'
-  });
-  res.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + q);
-});
-
-app.get('/auth/google/callback', async (req, res) => {
-  const st = pending.get(String(req.query.state || ''));
-  pending.delete(String(req.query.state || ''));
-  if (!st || Date.now() - st.created > 600000) return res.status(400).send(msgPage('Solicitud caducada', 'Vuelve a Tonea e inténtalo de nuevo.'));
-  if (req.query.error || !req.query.code) return res.send(msgPage('No se inició sesión', 'Cancelaste el inicio de sesión o Google lo rechazó. Puedes cerrar esta pestaña.'));
-  try {
-    const body = new URLSearchParams({ code: String(req.query.code), client_id: G.id, redirect_uri: REDIRECT, grant_type: 'authorization_code', code_verifier: st.verifier });
-    if (G.secret) body.set('client_secret', G.secret);
-    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-    const t = await r.json();
-    if (!r.ok || !t.id_token) throw new Error(t.error_description || t.error || 'Google rechazó el inicio de sesión.');
-    const p = JSON.parse(Buffer.from(t.id_token.split('.')[1], 'base64url').toString());
-    if (p.aud !== G.id || !/^(https:\/\/)?accounts\.google\.com$/.test(p.iss) || p.exp * 1000 < Date.now()) throw new Error('La respuesta de Google no es válida.');
-    const user = { id: crypto.createHash('sha256').update(String(p.sub)).digest('hex').slice(0, 16), name: p.name || p.email, email: p.email, picture: p.picture || '' };
-    const sid = b64u(crypto.randomBytes(32));
-    sessions[sid] = { user, created: Date.now() }; saveSessions();
-    const pr = pairs.get(st.pair); if (pr) pr.sid = sid;
-    res.send(msgPage('¡Listo!', 'Ya iniciaste sesión. Puedes cerrar esta pestaña y volver a Tonea.'));
-  } catch (e) { res.status(400).send(msgPage('No pudimos iniciar sesión', e.message)); }
-});
-
-// La app consulta aquí hasta que el navegador termine el inicio de sesión; entonces recibe su cookie.
-app.get('/api/auth/pair/:id', (req, res) => {
-  const p = pairs.get(req.params.id);
-  if (!p || Date.now() - p.created > 600000) { pairs.delete(req.params.id); return res.json({ done: false, expired: true }); }
-  if (!p.sid) return res.json({ done: false });
-  pairs.delete(req.params.id);
-  res.setHeader('Set-Cookie', `tonea_sid=${p.sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}`);
-  res.json({ done: true, user: sessions[p.sid].user });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -354,8 +296,6 @@ app.get('/api/profiles/me/google/:handle', (req, res) => {
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of links) if (now > v.expires + 60000) links.delete(k);
-  for (const [k, v] of pending) if (now - v.created > 600000) pending.delete(k);
-  for (const [k, v] of pairs) if (now - v.created > 600000) pairs.delete(k);
 }, 60000).unref();
 
 // ---------- utilidades ----------
