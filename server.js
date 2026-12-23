@@ -11,8 +11,8 @@ const { findLyrics, romanize, setSubtitleSource } = require('./lyrics');
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
 // TONEA_DOWNLOADS y TONEA_DATA permiten usar otras carpetas (p. ej. para pruebas).
-const DL = process.env.TONEA_DOWNLOADS || path.join(ROOT, 'downloads');
-const DATA = process.env.TONEA_DATA || path.join(ROOT, 'data');
+const DL = path.resolve(process.env.TONEA_DOWNLOADS || path.join(ROOT, 'downloads'));
+const DATA = path.resolve(process.env.TONEA_DATA || path.join(ROOT, 'data'));
 
 // Carga opcional de variables desde .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PORT, HOST…)
 try {
@@ -546,7 +546,7 @@ async function ytApiSearch(q) {
   const dur = Object.fromEntries(v.items.map(i => [i.id, isoSecs(i.contentDetails.duration)]));
   return s.items.filter(i => i.id.videoId).map(i => ({
     id: i.id.videoId, title: i.snippet.title.replace(/&amp;|&#39;|&quot;/g, m => ({ '&amp;': '&', '&#39;': "'", '&quot;': '"' }[m])),
-    channel: i.snippet.channelTitle, duration: dur[i.id.videoId] || 0,
+    channel: i.snippet.channelTitle, channelUrl: i.snippet.channelId ? 'https://www.youtube.com/channel/' + i.snippet.channelId : '', duration: dur[i.id.videoId] || 0,
     thumbnail: 'https://i.ytimg.com/vi/' + i.id.videoId + '/mqdefault.jpg', url: 'https://www.youtube.com/watch?v=' + i.id.videoId
   }));
 }
@@ -568,6 +568,7 @@ app.get('/api/search', async (req, res) => {
       id: e.id,
       title: e.title,
       channel: e.channel || e.uploader || '',
+      channelUrl: e.channel_url || (e.channel_id ? 'https://www.youtube.com/channel/' + e.channel_id : '') || e.uploader_url || '',
       duration: e.duration || 0,
       views: e.view_count || 0,
       thumbnail: (e.thumbnails && e.thumbnails.length ? e.thumbnails[e.thumbnails.length - 1].url : '') || 'https://i.ytimg.com/vi/' + e.id + '/mqdefault.jpg',
@@ -590,6 +591,28 @@ app.get('/api/avatar', async (req, res) => {
     const m = /<meta property="og:image" content="(https:\/\/yt3\.(?:googleusercontent|ggpht)\.com\/[^"]+)"/.exec(await r.text());
     const avatar = m ? m[1].replace(/=s\d+-/, '=s176-') : '';
     avatarCache.set(url, { at: Date.now(), avatar });
+    res.json({ avatar });
+  } catch { res.json({ avatar: '' }); }
+});
+
+// Foto de un artista o canal por su nombre (los artistas de la biblioteca no traen enlace de canal):
+// primero el canal de YouTube que se llama igual (su foto original); si no, el artista de YouTube Music con ese nombre.
+// Solo vale un nombre que coincida: mejor las iniciales que la foto de otro.
+const photoCache = new Map();
+const plainName = s => String(s || '').toLowerCase().replace(/\s*-\s*topic$/, '').normalize('NFKC').replace(/[\s\p{P}]+/gu, '');
+const pickByName = (list, key) => list.filter(a => a.thumbnail).find(a => plainName(a.name) === key) ||
+  (key.length >= 4 ? list.filter(a => a.thumbnail).find(a => { const k = plainName(a.name); return k.length >= 4 && (k.startsWith(key) || key.startsWith(k)); }) : null);
+app.get('/api/channel-photo', async (req, res) => {
+  const name = String(req.query.name || '').replace(/\s*-\s*topic$/i, '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'Falta el nombre.' });
+  const key = plainName(name), hit = photoCache.get(key);
+  if (hit && Date.now() - hit.at < AVATAR_TTL) return res.json({ avatar: hit.avatar });
+  try {
+    let best = pickByName(await ytm.channels(name).catch(() => []), key), avatar = '';
+    if (best) avatar = best.thumbnail.replace(/=s\d+-/, '=s176-');
+    else if ((best = pickByName(await ytm.search(name, 'artist').catch(() => []), key))) avatar = best.thumbnail.replace(/=w\d+-h\d+/, '=w176-h176');
+    photoCache.set(key, { at: Date.now(), avatar });
+    if (photoCache.size > 500) photoCache.delete(photoCache.keys().next().value);
     res.json({ avatar });
   } catch { res.json({ avatar: '' }); }
 });
@@ -650,6 +673,16 @@ function readMeta(full) {
   try { return JSON.parse(fs.readFileSync(sidecar(full, '.json'), 'utf8')); } catch { return { title: cleanTitle(path.basename(full)), artist: '' }; }
 }
 const cleanTitle = n => n.replace(/\.[^.]+$/, '').replace(/\s\[[\w-]{6,}\](\s\([^)]*\))?$/, '');
+// Nombre con el que se guarda un archivo en el equipo (botón «Guardar»): «Canción - Autor.ext», sin el id del video
+// ni la calidad, aunque el archivo de la biblioteca sea de antes y aún los lleve.
+function saveAsName(full) {
+  const m = readMeta(full), ext = path.extname(full);
+  const title = String(m.title || cleanTitle(path.basename(full))).trim();
+  const artist = String(m.artist || '').replace(/\s*-\s*topic\b/gi, '').trim();
+  const name = artist && !title.toLowerCase().includes(artist.toLowerCase()) ? title + ' - ' + artist : title;
+  // caracteres que Windows no admite en un nombre de archivo
+  return (name.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) || 'Tonea') + ext;
+}
 function saveLyrics(full, l) {
   const text = l.synced || l.plain;
   if (text) try { fs.writeFileSync(sidecar(full, '.lrc'), text); } catch { /* sin disco */ }
@@ -667,12 +700,15 @@ function markLyricsRetry(full, retry) {
 
 const SB_REMOVE = 'sponsor,selfpromo,interaction,music_offtopic';
 function buildArgs(job) {
-  const tag = job.kind === 'audio' ? (job.format === 'wav' ? 'wav' : job.format === 'original' ? 'orig' : job.quality + 'k') : job.quality === 'best' ? 'max' : job.quality + 'p';
   const base = [
     '--no-playlist', '--no-warnings', '--color', 'never', '--newline', '--progress',
     '--progress-template', 'download:TNP|%(info.format_id)s|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
     '--progress-template', 'postprocess:TNPP|%(progress.status)s',
-    '--ffmpeg-location', BIN, '-P', job.dir, '-o', `%(title).110B [%(id)s] (${tag}).%(ext)s`,
+    // Nombre del archivo: «Canción - Autor», sin el id del video ni la calidad. El autor es el primero de la lista de
+    // artistas (YouTube repite a veces el mismo: "A, A, A") o, si no hay, el canal.
+    '--ffmpeg-location', BIN, '-P', job.dir, '-o', '%(track,title).100B - %(artists.0,artist,creator,uploader,channel).60B.%(ext)s',
+    // los canales automáticos de YouTube Music se llaman «Artista - Topic»: en el nombre y en los datos va solo el artista
+    '--replace-in-metadata', 'artist,creator,uploader,channel', '\\s*-\\s*Topic$', '',
     '--windows-filenames', '--no-mtime', '--embed-metadata',
     // separado por tabuladores: los títulos llevan a veces "|"
     '--print', 'after_move:TNM\t%(artist,creator,uploader,channel|)s\t%(track,title|)s\t%(album|)s\t%(duration|0)s\t%(id)s',
@@ -961,7 +997,7 @@ app.get('/api/files', (req, res) => {
 app.get('/files/:name', (req, res) => {
   const f = safeName(req, req.params.name);
   if (!f) return res.status(404).end();
-  if (req.query.dl) return res.download(f.full, f.n);
+  if (req.query.dl) return res.download(f.full, saveAsName(f.full));
   res.sendFile(f.full);
 });
 

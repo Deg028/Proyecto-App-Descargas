@@ -4,8 +4,8 @@
   "description": "Descarga y convierte videos pegando un enlace.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#191829",
-  "theme_color": "#191829",
+  "background_color": "#16100D",
+  "theme_color": "#16100D",
   "lang": "es",
   "orientation": "portrait-primary",
   "icons": [

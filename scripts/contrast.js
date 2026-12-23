@@ -19,6 +19,7 @@ const PAIRS = [
   ['ink', 'bg', 4.5, 'texto sobre fondo'], ['ink', 'surface', 4.5, 'texto sobre tarjeta'], ['ink', 'surface2', 4.5, 'texto sobre tarjeta 2'],
   ['muted', 'bg', 4.5, 'texto atenuado sobre fondo'], ['muted', 'surface', 4.5, 'texto atenuado sobre tarjeta'], ['muted', 'surface2', 4.5, 'texto atenuado sobre tarjeta 2'],
   ['accent-ink', 'accent', 4.5, 'texto sobre botón de acento'], ['accent', 'bg', 3, 'acento sobre fondo'], ['accent', 'surface', 3, 'acento sobre tarjeta'],
+  ['brand-ink', 'brand', 4.5, 'texto sobre insignia roja'], ['accent', 'surface2', 3, 'acento sobre tarjeta 2'],
   ['danger', 'surface', 4.5, 'error sobre tarjeta'], ['success', 'surface', 4.5, 'éxito sobre tarjeta']
 ];
 

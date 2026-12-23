@@ -75,50 +75,40 @@ const ICONS = {
   down: '<path d="M6 9l6 6 6-6"/>',
   mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="12" width="7" height="5" rx="1" fill="currentColor"/>',
   grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
-  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>'
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  // Menú principal y Tendencias: los iconos del diseño, a dos tonos (trazo grueso y relleno suave, clases .tint y .solid)
+  nhome: '<path d="M4.5 10.2 12 4l7.5 6.2V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19z" stroke-width="2.2"/><path d="M10 20.5v-3.8a2 2 0 0 1 4 0v3.8" stroke-width="2.2"/>',
+  nexplore: '<path class="solid" fill-rule="evenodd" d="M10.5 3.5a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM9 7.6v5.8l4.8-2.9z"/><path d="M15.6 15.6l4.9 4.9" stroke-width="2.6"/>',
+  ndown: '<circle class="tint" cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="8.5" stroke-width="2.2"/><path d="M12 7.5v8.2M8.4 12.3l3.6 3.6 3.6-3.6" stroke-width="2.4"/>',
+  nlib: '<path class="solid" fill-rule="evenodd" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 8.7v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM11.8 9.6h3.4v2h-1.6v4a2.1 2.1 0 1 1-1.8-2.08z"/>',
+  nhist: '<circle class="tint" cx="12.5" cy="12" r="7.5"/><path d="M5 12a7.5 7.5 0 1 0 2.2-5.3L4.8 9.1" stroke-width="2.2"/><path d="M4.8 4.6v4.5h4.5" stroke-width="2.2"/><path d="M12.5 8v4.5l3 2.2" stroke-width="2.2"/>',
+  trend: '<circle class="tint" cx="10.5" cy="10.5" r="6.8"/><circle cx="10.5" cy="10.5" r="6.8" stroke-width="2.2"/><path d="M8 13.2v-2.4M10.5 13.2V7.6M13 13.2V9.4" stroke-width="2" stroke-linecap="butt"/><path d="M15.4 15.4l5.1 5.1" stroke-width="2.6"/>'
 };
 function paintIcons(root = document) {
   $$('i[data-icon]', root).forEach(el => {
     if (el.dataset.done) return;
-    el.innerHTML = '<svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[el.dataset.icon] || '') + '</svg>';
+    el.innerHTML = '<svg class="duo" width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[el.dataset.icon] || '') + '</svg>';
     el.dataset.done = '1';
   });
 }
 const ic = n => '<i data-icon="' + n + '"></i>';
 
 /* ============ temas ============ */
+// Paleta: rojo Ancona #550108, amarillo Van Gogh #F5B70A y negro carbón #312520, en un tema oscuro y uno claro.
 const THEMES = [
-  { id: 'tonea', name: 'Noche coral', desc: 'Grafito profundo con acento coral', c: ['#15141B', '#1D1C25', '#F2637E'] },
-  { id: 'grafito', name: 'Grafito', desc: 'Negro y gris, sin color', c: ['#1C1D20', '#0B0B0C', '#EDEDEF'] },
-  { id: 'coral', name: 'Coral nocturno', desc: 'Oscuro con acento coral', c: ['#191829', '#232238', '#D08A78'] },
-  { id: 'luz', name: 'Luz', desc: 'Claro y limpio', c: ['#F5F6F8', '#FFFFFF', '#3B5BFF'] },
-  { id: 'medianoche', name: 'Medianoche', desc: 'Oscuro azulado', c: ['#0B0D12', '#151922', '#7C9BFF'] },
-  { id: 'amoled', name: 'Negro puro', desc: 'AMOLED, ahorra batería', c: ['#000000', '#101113', '#3DDC97'] },
-  { id: 'atardecer', name: 'Atardecer', desc: 'Claro y cálido', c: ['#FBF6F1', '#FFFFFF', '#C2410C'] },
-  { id: 'lavanda', name: 'Lavanda', desc: 'Claro con toque violeta', c: ['#F6F4FB', '#FFFFFF', '#6A3DF0'] },
-  { id: 'indigo', name: 'Índigo eléctrico', desc: 'Violeta profundo con acento cian', c: ['#2A1D86', '#3C2CAB', '#22CCF5'] },
-  { id: 'carbon', name: 'Carbón y durazno', desc: 'Gris cálido con acento durazno', c: ['#2B2B2D', '#363639', '#F7B98A'] },
-  { id: 'marino', name: 'Marino', desc: 'Casi negro con acento azul', c: ['#101217', '#171A21', '#4A9BF0'] },
-  { id: 'cielo', name: 'Cielo índigo', desc: 'Claro azulado con acento índigo', c: ['#DDE9F7', '#F4F8FD', '#4B3FC4'] }
+  { id: 'brasa', name: 'Brasa', desc: 'Carbón oscuro con amarillo y rojo Ancona', c: ['#16100D', '#312520', '#F5B70A'] },
+  { id: 'lino', name: 'Lino', desc: 'Claro y cálido con rojo Ancona', c: ['#FFF9F0', '#F5EBDD', '#550108'] }
 ];
-const ACCENTS = [['#4C6FFF', 'Azul'], ['#2DD4A0', 'Menta'], ['#FF7A45', 'Naranja'], ['#8B5CF6', 'Violeta'], ['#F0527C', 'Rosa']];
-const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-const lum = h => { const n = parseInt(h.slice(1), 16); return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255); };
-const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-const inkFor = acc => (ratio('#FFFFFF', acc) >= 4.5 ? '#FFFFFF' : '#0B0D12');
 
-// El diseño nuevo estrena el tema Grafito una sola vez; después se respeta el que elijas.
-// El rediseño del inicio estrena «Noche coral» y el menú ancho una sola vez; después se respeta lo que elijas.
-if (!store.get('look3', false)) { store.set('theme', 'tonea'); store.set('accent', null); store.set('wide', true); store.set('look3', true); store.set('look2', true); }
-const theme = { id: store.get('theme', 'tonea'), accent: store.get('accent', null) };
+// La paleta nueva estrena «Brasa» una sola vez (los temas anteriores ya no existen); después se respeta lo que elijas.
+if (!store.get('look4', false)) { store.set('theme', 'brasa'); store.set('accent', null); store.set('look4', true); store.set('look3', true); }
+const theme = { id: store.get('theme', 'brasa') };
 function applyTheme() {
   const root = document.documentElement;
-  if (!THEMES.some(t => t.id === theme.id)) theme.id = 'tonea';
+  if (!THEMES.some(t => t.id === theme.id)) theme.id = 'brasa';
   root.dataset.theme = theme.id;
-  if (theme.accent) { root.style.setProperty('--accent', theme.accent); root.style.setProperty('--accent-ink', inkFor(theme.accent)); }
-  else { root.style.removeProperty('--accent'); root.style.removeProperty('--accent-ink'); }
   const meta = $('meta[name="theme-color"]'); if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim();
-  store.set('theme', theme.id); store.set('accent', theme.accent);
+  store.set('theme', theme.id);
 }
 function renderThemeSheet() {
   $('#themeList').innerHTML = THEMES.map(t => `
@@ -127,14 +117,8 @@ function renderThemeSheet() {
       <span class="txt"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small></span>
       ${t.id === theme.id ? '<span class="ck">' + ic('check') + '</span>' : ''}
     </button>`).join('');
-  const base = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  const defaultAcc = theme.accent ? null : base;
-  $('#accentList').innerHTML =
-    `<button class="accent ${!theme.accent ? 'on' : ''}" data-accent="" aria-label="Color del tema" aria-pressed="${!theme.accent}" style="background:${defaultAcc || getThemeAccent()};color:${inkFor(defaultAcc || getThemeAccent())}">A</button>` +
-    ACCENTS.map(([c, n]) => `<button class="accent ${theme.accent === c ? 'on' : ''}" data-accent="${c}" aria-label="${n}" aria-pressed="${theme.accent === c}" style="background:${c}"></button>`).join('');
   paintIcons($('#sheetTheme'));
 }
-function getThemeAccent() { return (THEMES.find(t => t.id === theme.id) || THEMES[0]).c[2]; }
 const SHEETS = { theme: ['#sheetTheme', '#btnCloseTheme', '#btnTheme'], account: ['#sheetAccount', '#btnCloseAccount', '#btnAccount'] };
 function openSheet(which, open) {
   for (const k of Object.keys(SHEETS)) $(SHEETS[k][0]).hidden = !(open && k === which);
@@ -174,34 +158,89 @@ const state = { info: null, kind: 'video', vf: 'mp4', vq: 720, af: 'mp3', aq: 19
 
 /* ============ tarjetas de video (inicio, búsqueda, historial) ============ */
 const lists = { feed: [], search: [], related: [], hist: [] };
-const cardMeta = r => [r.views ? fmtCount(r.views) + ' vistas' : '', fmtDur(r.duration)].filter(Boolean).join(' · ');
+// Tarjeta de video al estilo Snaptube: miniatura grande (vistas arriba, duración abajo), la foto del canal,
+// título y canal, y a la derecha la descarga rápida del audio.
 function cards(name, items) {
   lists[name] = items;
   return items.map((r, i) => `
     <article class="vcard">
       <button class="vthumb" data-watch="${name}:${i}" aria-label="Ver ${esc(r.title)}">
-        ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy">` : ic('video')}${r.duration ? `<span class="vdur">${fmtDur(r.duration)}</span>` : ''}
+        ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy">` : ic('video')}
+        ${r.views ? `<span class="vviews">${ic('eye')}${fmtCount(r.views)}</span>` : ''}${r.duration ? `<span class="vdur">${fmtDur(r.duration)}</span>` : ''}
       </button>
-      <button class="vmeta" data-watch="${name}:${i}" tabindex="-1" aria-hidden="true">
-        <span class="t">${esc(r.title)}</span><span class="c">${esc(r.channel || '')}</span>${cardMeta(r) ? `<span class="m">${cardMeta(r)}</span>` : ''}
-      </button>
+      <div class="vinfo">
+        ${chanAv(r.channel, r.channelUrl)}
+        <button class="vmeta" data-watch="${name}:${i}" tabindex="-1" aria-hidden="true">
+          <span class="t">${esc(r.title)}</span><span class="m">${esc(r.channel || '')}</span>
+        </button>
+        ${r.url ? `<button class="vdl" data-qv="${name}:${i}" aria-label="Descargar el audio de ${esc(r.title)}" title="Descargar el audio">${ic('download')}</button>` : ''}
+      </div>
     </article>`).join('');
 }
+
+/* ============ fotos de los canales y artistas ============ */
+// Cada canal muestra su foto original: la del enlace del canal (si se conoce) o la del artista de YouTube Music con ese nombre.
+// Mientras llega (o si no hay), se ven sus iniciales. Se guardan 7 días en este equipo; las que no se encontraron, 1 día.
+const PIC_TTL = 7 * 864e5, PIC_MISS_TTL = 864e5;
+const pics = store.get('pics', {}), picWait = new Map();
+let picSave = 0, picBusy = 0;
+const picQueue = [];
+function picJob(fn) {   // como mucho 3 peticiones a la vez
+  return new Promise(ok => { picQueue.push(() => fn().then(ok, () => ok(''))); pumpPics(); });
+}
+function pumpPics() {
+  while (picBusy < 3 && picQueue.length) { picBusy++; picQueue.shift()().finally(() => { picBusy--; pumpPics(); }); }
+}
+function channelPic(name, url) {
+  // «Canal and 2 more» (colaboraciones): la foto es la del primer canal
+  name = String(name || '').replace(/\s+(and|y)\s+\d+\s+(more|más)$/i, '').trim(); url = /youtube\.com\//.test(url || '') ? url : '';
+  const key = (url || name).toLowerCase();
+  if (!key) return Promise.resolve('');
+  const hit = pics[key];
+  if (hit && Date.now() - hit.at < (hit.src ? PIC_TTL : PIC_MISS_TTL)) return Promise.resolve(hit.src);
+  if (picWait.has(key)) return picWait.get(key);
+  const p = picJob(async () => {
+    let src = url ? (await api('/api/avatar?url=' + encodeURIComponent(url))).avatar : '';
+    if (!src && name) src = (await api('/api/channel-photo?name=' + encodeURIComponent(name))).avatar;
+    return src || '';
+  }).then(src => {
+    pics[key] = { src, at: Date.now() }; picWait.delete(key);
+    clearTimeout(picSave);
+    picSave = setTimeout(() => {   // guarda las 400 más recientes
+      const keep = Object.entries(pics).sort((a, b) => b[1].at - a[1].at).slice(0, 400);
+      store.set('pics', Object.fromEntries(keep));
+    }, 800);
+    return src;
+  });
+  picWait.set(key, p);
+  return p;
+}
+// Avatar redondo de un canal: iniciales al momento y la foto encima en cuanto llega.
+const chanAv = (name, url, cls) => `<span class="chav ${cls || ''}" style="${avStyle(name)}" data-pic="${esc(name || '')}" data-pic-url="${esc(url || '')}" aria-hidden="true">${esc(initials(name))}</span>`;
+function hydratePics(root = document) {
+  $$('[data-pic]:not([data-pic-done])', root).forEach(el => {
+    el.dataset.picDone = '1';
+    if (el.querySelector('img') || !(el.dataset.pic || el.dataset.picUrl)) return;
+    channelPic(el.dataset.pic, el.dataset.picUrl).then(src => { if (src && !el.querySelector('img')) el.insertAdjacentHTML('beforeend', avatarImg(src, '')); });
+  });
+}
+// cualquier avatar que se pinte en la página pide su foto sola
+let picFrame = 0;
+new MutationObserver(() => { if (!picFrame) picFrame = requestAnimationFrame(() => { picFrame = 0; hydratePics(); }); }).observe(document.body, { childList: true, subtree: true });
 const loading = '<div class="empty"><span class="spin"></span><p>Cargando…</p></div>';
 
 /* ============ inicio: categorías, tendencias y artistas ============ */
 const CATS = [
-  { id: 'trend', name: 'Tendencias', icon: 'flame', q: 'tendencias de hoy', title: 'Tendencias ahora', sub: 'Lo más visto hoy en YouTube', dot: '#F2637E' },
-  { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music', sub: '', dot: '#39D0C3' },
-  { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos', sub: 'Partidas y novedades', dot: '#9B7BFF' },
-  { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias', sub: 'Lo último de hoy', dot: '#69B7FF' },
-  { id: 'fashion', name: 'Moda', icon: 'hanger', q: 'moda tendencias', title: 'Moda', sub: 'Tendencias y estilo', dot: '#FF7AB6' },
-  { id: 'learn', name: 'Aprendizaje', icon: 'cap', q: 'aprende curso explicado', title: 'Aprendizaje', sub: 'Cursos y explicaciones', dot: '#F5C044' },
-  { id: 'sports', name: 'Deportes', icon: 'ball', q: 'deportes resumen', title: 'Deportes', sub: 'Resúmenes y jugadas', dot: '#7FD36B' }
+  { id: 'trend', name: 'Tendencias', icon: 'trend', q: 'tendencias de hoy', title: 'Tendencias ahora', sub: 'Lo más visto hoy en YouTube' },
+  { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music', sub: '' },
+  { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos', sub: 'Partidas y novedades' },
+  { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias', sub: 'Lo último de hoy' },
+  { id: 'fashion', name: 'Moda', icon: 'hanger', q: 'moda tendencias', title: 'Moda', sub: 'Tendencias y estilo' },
+  { id: 'learn', name: 'Aprendizaje', icon: 'cap', q: 'aprende curso explicado', title: 'Aprendizaje', sub: 'Cursos y explicaciones' },
+  { id: 'sports', name: 'Deportes', icon: 'ball', q: 'deportes resumen', title: 'Deportes', sub: 'Resúmenes y jugadas' }
 ];
-// Avatar sin foto: iniciales sobre un degradado cuyo tono sale del nombre (siempre el mismo para el mismo artista).
-const hueOf = s => [...String(s || '')].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7) % 360;
-const avStyle = s => { const h = hueOf(s); return `background:linear-gradient(135deg,hsl(${h} 80% 64%),hsl(${(h + 35) % 360} 62% 40%))`; };
+// Avatar mientras llega la foto del canal: iniciales sobre un degradado de la paleta (rojo Ancona a carbón).
+const avStyle = () => 'background:linear-gradient(135deg,#7A1A20,#312520)';
 const initials = s => { const w = String(s || '?').replace(/\s*-\s*topic$/i, '').trim().split(/\s+/).filter(Boolean); return /[぀-鿿가-힯]/.test(w[0] || '') ? [...w[0]][0] : w.slice(0, 2).map(x => [...x][0]).join('').toUpperCase(); };
 // portadas de YouTube Music en tamaño grande
 const bigArt = u => String(u || '').replace(/=w\d+-h\d+/, '=w544-h544');
@@ -211,43 +250,26 @@ function markFeed(key, title, sub) {
   feedKey = key;
   $$('#cats [data-feed], #railCats [data-feed], #artistRow [data-feed], #favRow [data-feed]').forEach(b => { const on = b.dataset.feed === key; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   $('#feedTitle').textContent = title; $('#feedSub').textContent = sub || ''; $('#feedError').hidden = true;
+  // el icono del título es el de la categoría (en Tendencias, la lupa con barras)
+  const icon = (CATS.find(c => c.id === key) || { icon: key.startsWith('sub:') ? 'user' : 'trend' }).icon, fi = $('#feedIcon');
+  if (fi.dataset.icon !== icon) { fi.dataset.icon = icon; delete fi.dataset.done; paintIcons(fi.parentNode); }
   const music = key === 'music';
-  $('#feed').hidden = music; $('#musicHome').hidden = !music; $('#feedRest').hidden = true; $('#feedMore').hidden = true;
+  $('#feed').hidden = music; $('#musicHome').hidden = !music;
   $('#songsBox').hidden = music || !(lists.homeSongs || []).length;
 }
-// Tendencias: la primera tarjeta grande y cuatro pequeñas; el resto, al pulsar «Ver más».
-function mosaic(name, items) {
-  lists[name] = items;
-  return items.slice(0, 5).map((r, i) => `
-    <article class="mcard${i === 0 ? ' big' : ''}">
-      <button class="mc-hit" data-watch="${name}:${i}" aria-label="Ver ${esc(r.title)}"></button>
-      ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy">` : ''}
-      <span class="mc-shade"></span>
-      ${r.duration ? `<span class="mc-pill mc-dur">${ic('clock')}${fmtDur(r.duration)}</span>` : ''}
-      <div class="mc-foot">
-        <span class="mc-av" style="${avStyle(r.channel)}" aria-hidden="true">${esc(initials(r.channel))}</span>
-        <span class="mc-txt"><b>${esc(r.title)}</b><small>${esc(r.channel || '')}</small></span>
-        ${i === 0 && r.views ? `<span class="mc-pill">${ic('eye')}${fmtCount(r.views)}</span>` : ''}
-        <button class="mc-dl" data-qv="${name}:${i}" aria-label="Descargar el audio de ${esc(r.title)}" title="Descargar el audio">${ic('download')}${i === 0 ? '<span>Descargar</span>' : ''}</button>
-      </div>
-    </article>`).join('');
-}
 async function loadFeed(key, q, title, sub) {
-  markFeed(key, title, sub); $('#feed').innerHTML = loading; $('#feedRest').innerHTML = '';
+  markFeed(key, title, sub); $('#feed').innerHTML = loading;
   try {
     const { results } = await api('/api/search?q=' + encodeURIComponent(q));
     if (feedKey !== key) return;
-    $('#feed').innerHTML = results.length ? mosaic('feed', results) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
-    const rest = results.slice(5);
-    $('#feedRest').innerHTML = rest.length ? cards('feedRest', rest) : '';
-    $('#feedMore').hidden = !rest.length; $('#feedMore').textContent = 'Ver más';
-    paintIcons($('#feed')); paintIcons($('#feedRest'));
+    $('#feed').innerHTML = results.length ? cards('feed', results) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
+    paintIcons($('#feed'));
   } catch (e) { if (feedKey !== key) return; $('#feed').innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
 }
 function renderCats() {
   $('#cats').innerHTML = CATS.map(c => `<button class="chip-btn cat" data-feed="${c.id}" aria-pressed="false">${ic(c.icon)}<span>${c.name}</span></button>`).join('');
-  $('#railCats').innerHTML = CATS.map(c => `<button class="rcat" data-feed="${c.id}" aria-pressed="false"><i class="rdot" style="background:${c.dot}"></i>${c.name}</button>`).join('');
-  paintIcons($('#cats'));
+  $('#railCats').innerHTML = CATS.map(c => `<button class="rcat" data-feed="${c.id}" aria-pressed="false">${ic(c.icon)}${c.name}</button>`).join('');
+  paintIcons($('#cats')); paintIcons($('#railCats'));
 }
 // canales a los que te suscribiste (solo en este equipo)
 // cada canal es { name, url, avatar } (las versiones anteriores guardaban solo el nombre)
@@ -255,7 +277,7 @@ const getSubs = () => store.get('subs', []).map(s => (typeof s === 'string' ? { 
 const avatarImg = (src, cls) => src ? `<img class="${cls}" src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.remove()">` : '';
 // Fila de artistas: primero tus canales (con su foto) y después los artistas de tu biblioteca.
 function renderSubs() {
-  const subs = getSubs().map((s, i) => ({ name: s.name, avatar: s.avatar, feed: 'sub:' + i }));
+  const subs = getSubs().map((s, i) => ({ name: s.name, avatar: s.avatar, url: s.url, feed: 'sub:' + i }));
   const seen = new Set(subs.map(s => s.name.toLowerCase())), lib = [];
   for (const f of state.files) {
     for (const a of String(f.artist || '').split(/\s*,\s*/)) {
@@ -265,7 +287,7 @@ function renderSubs() {
   }
   const all = [...subs, ...lib].slice(0, 30);
   const btn = (a, cls) => `<button class="${cls}" ${a.feed ? `data-feed="${a.feed}" aria-pressed="${feedKey === a.feed}"` : `data-asearch="${esc(a.q)}"`} title="${esc(a.name)}">
-      <span class="ring" style="--h:${hueOf(a.name)}"><span class="av" style="${avStyle(a.name)}">${esc(initials(a.name))}${avatarImg(a.avatar, '')}</span></span>${cls === 'artist' ? `<span class="an">${esc(a.name)}</span>` : ''}</button>`;
+      <span class="ring"><span class="av" style="${avStyle(a.name)}" data-pic="${esc(a.name)}" data-pic-url="${esc(a.url || '')}">${esc(initials(a.name))}${avatarImg(a.avatar, '')}</span></span>${cls === 'artist' ? `<span class="an">${esc(a.name)}</span>` : ''}</button>`;
   $('#artistBox').hidden = !all.length; $('#favBox').hidden = !all.length;
   $('#artistRow').innerHTML = all.map(a => btn(a, 'artist')).join('');
   $('#favRow').innerHTML = all.slice(0, 5).map(a => btn(a, 'fav')).join('');
@@ -276,21 +298,16 @@ function runFeed(key) {
   if (key === 'music') return loadMusicHome();
   const c = CATS.find(x => x.id === key); if (c) loadFeed(c.id, c.q, c.title, c.sub);
 }
-// «Canciones del momento»: las cuatro primeras en tendencia de YouTube Music, con descarga rápida.
+// «Canciones del momento»: estante con las primeras en tendencia de YouTube Music, con descarga rápida.
 async function loadSongCards() {
   try {
-    const s = ((await api('/api/music/explore')).trending || []).slice(0, 4);
+    const s = ((await api('/api/music/explore')).trending || []).slice(0, 12);
     lists.homeSongs = s;
     $('#songCards').innerHTML = s.map((x, i) => `
-      <article class="mcard song">
-        <button class="mc-hit" data-song="homeSongs:${i}" aria-label="Ver ${esc(x.title)}"></button>
-        ${x.thumbnail ? `<img src="${esc(bigArt(x.thumbnail))}" alt="" loading="lazy">` : ''}
-        <span class="mc-shade"></span>
-        <button class="mc-dl round" data-qdl="homeSongs:${i}" aria-label="Descargar el audio de ${esc(x.title)}" title="Descargar el audio">${ic('download')}</button>
-        <div class="mc-foot">
-          <span class="mc-av" style="${avStyle(artistsOf(x))}" aria-hidden="true">${esc(initials(artistsOf(x)))}</span>
-          <span class="mc-txt"><b>${esc(x.title)}</b><small>${esc(artistsOf(x))}</small></span>
-        </div>
+      <article class="scard">
+        <button class="scover" data-song="homeSongs:${i}" aria-label="Ver ${esc(x.title)}">${x.thumbnail ? `<img src="${esc(bigArt(x.thumbnail))}" alt="" loading="lazy">` : ''}</button>
+        <button class="vdl" data-qdl="homeSongs:${i}" aria-label="Descargar el audio de ${esc(x.title)}" title="Descargar el audio">${ic('download')}</button>
+        <div class="vinfo">${chanAv((x.artists || [])[0] || '')}<span class="stxt"><b>${esc(x.title)}</b><small>${esc(artistsOf(x))}</small></span></div>
       </article>`).join('');
     paintIcons($('#songCards'));
     $('#songsBox').hidden = !s.length || feedKey === 'music';
@@ -396,7 +413,7 @@ function submitBar(v) {
 }
 
 /* ============ historial y me gusta (solo en este equipo) ============ */
-const histItem = r => ({ url: r.url, id: r.id || ytId(r.url), title: r.title, channel: r.channel || '', thumbnail: r.thumbnail || '', duration: r.duration || 0 });
+const histItem = r => ({ url: r.url, id: r.id || ytId(r.url), title: r.title, channel: r.channel || '', channelUrl: r.channelUrl || '', thumbnail: r.thumbnail || '', duration: r.duration || 0 });
 function saveHistory(r) {
   const list = store.get('recent', []).filter(x => x.url !== r.url);
   list.unshift(histItem(r)); store.set('recent', list.slice(0, 60));
@@ -418,7 +435,7 @@ function openWatch(r, from) {
   if (from) state.from = from;
   wCur = r; state.info = null;
   $('#wTitle').textContent = r.title || 'Leyendo el enlace…';
-  setChannel(r.channel || '', 0);
+  setChannel(r.channel || '', 0, r.channelUrl);
   $('#wLikes').textContent = 'Me gusta'; paintLike();
   $('#descBox').hidden = true; $('#dlBody').hidden = true;
   $('#dlState').innerHTML = '<span class="spin"></span>Leyendo formatos disponibles…';
@@ -438,7 +455,7 @@ async function loadInfo(r) {
     state.info = info;
     if (!r.title) { // enlace pegado: ahora sí sabemos qué es
       $('#wTitle').textContent = info.title;
-      const rel = { ...r, title: info.title, channel: info.channel, thumbnail: info.thumbnail, duration: info.duration, id: info.id };
+      const rel = { ...r, title: info.title, channel: info.channel, channelUrl: info.channelUrl, thumbnail: info.thumbnail, duration: info.duration, id: info.id };
       saveHistory(rel); loadRelated(rel);
     }
     // otros sitios: vista directa si hay un enlace reproducible; si no, la miniatura
@@ -462,18 +479,19 @@ async function loadInfo(r) {
   }
 }
 // canal del video: nombre, suscriptores y su foto de YouTube (mientras llega, la inicial)
-const chan = { url: '', avatar: '' };
+const chan = { url: '', avatar: '', tok: 0 };
 async function setChannel(name, followers, url) {
   $('#wChannel').textContent = name || ''; $('#wAvatar').textContent = (name || '?').trim().charAt(0).toUpperCase();
   $('#wSubs').textContent = followers ? fmtCount(followers) + ' suscriptores' : '';
   $('.channel').hidden = !name; chan.url = url || ''; chan.avatar = ''; paintSub();
-  if (!url || !/youtube\.com\//.test(url)) return;
+  if (!name) return;
+  const tok = ++chan.tok;   // se llama dos veces (al abrir y al llegar los datos): solo vale la última
   try {
-    const { avatar } = await api('/api/avatar?url=' + encodeURIComponent(url));
-    if (!avatar || chan.url !== url) return;
+    const avatar = await channelPic(name, url);
+    if (!avatar || tok !== chan.tok) return;
     chan.avatar = avatar; $('#wAvatar').insertAdjacentHTML('beforeend', avatarImg(avatar, ''));
     const subs = getSubs(), s = subs.find(x => x.name === name);   // actualiza la foto del canal guardado
-    if (s && s.avatar !== avatar) { s.avatar = avatar; s.url = url; store.set('subs', subs); renderSubs(); }
+    if (s && s.avatar !== avatar) { s.avatar = avatar; if (url) s.url = url; store.set('subs', subs); renderSubs(); }
   } catch { /* se queda la inicial */ }
 }
 function paintSub() {
@@ -915,7 +933,7 @@ document.addEventListener('click', async ev => {
   const item = attr => { const [name, i] = t.dataset[attr].split(':'); return (lists[name] || [])[+i]; };
   // descarga rápida del audio de un video del inicio
   if (t.dataset.qv) { const r = item('qv'); if (r) return quickAudio([{ url: r.url, title: r.title, artists: r.channel ? [r.channel] : [], thumbnail: r.thumbnail }]); }
-  if (t.id === 'feedMore') { const rest = $('#feedRest'); rest.hidden = !rest.hidden; t.textContent = rest.hidden ? 'Ver más' : 'Ver menos'; return; }
+  if (t.id === 'btnGoDl') { const d = $('.dl'); d.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); return (($('#btnDownload:not([hidden])') || $('#tabVideo')) || d).focus({ preventScroll: true }); }
   if (t.id === 'artistMore') return $('#artistRow').scrollBy({ left: $('#artistRow').clientWidth * 0.8, behavior: 'smooth' });
   if (t.dataset.song) { const s = item('song'); if (s) return openWatch(songToWatch(s), currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.qdl) { const s = item('qdl'); if (s) return quickAudio([s]); }
@@ -926,8 +944,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.back !== undefined) return show(state.back && !['album', 'artist'].includes(state.back) ? state.back : 'home');
   if (t.dataset.fmt) { state[state.kind === 'video' ? 'vf' : 'af'] = t.dataset.fmt; return renderOptions(); }
   if (t.dataset.q) { state[state.kind === 'video' ? 'vq' : 'aq'] = Number(t.dataset.q); return renderOptions(); }
-  if (t.dataset.theme) { theme.id = t.dataset.theme; theme.accent = null; applyTheme(); return renderThemeSheet(); }
-  if (t.classList.contains('accent')) { theme.accent = t.dataset.accent || null; applyTheme(); return renderThemeSheet(); }
+  if (t.dataset.theme) { theme.id = t.dataset.theme; applyTheme(); return renderThemeSheet(); }
   if (t.dataset.f) { state.filter = t.dataset.f; $$('#libFilters .chip-btn').forEach(b => b.classList.toggle('on', b === t)); return renderFiles(); }
   if (t.dataset.h) { state.hist = t.dataset.h; return renderHistory(); }
   const act = t.dataset.act;

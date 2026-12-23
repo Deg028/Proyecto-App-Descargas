@@ -1,15 +1,16 @@
 // YouTube Music (canciones, álbumes, artistas, novedades y letras) con youtubei.js, que habla con la misma API
 // que usa music.youtube.com. Se carga al primer uso: la librería es un módulo ES y tarda un poco en arrancar.
 let ytPromise = null;
-function music() {
+function youtube() {
   if (!ytPromise) {
     ytPromise = import('youtubei.js').then(async ({ Innertube, Log }) => {
       Log.setLevel(Log.Level.NONE);   // sus avisos de "parser" son ruido para nosotros
-      return (await Innertube.create({ lang: 'es', location: process.env.TONEA_COUNTRY || 'CO', retrieve_player: false })).music;
+      return Innertube.create({ lang: 'es', location: process.env.TONEA_COUNTRY || 'CO', retrieve_player: false });
     }).catch(e => { ytPromise = null; throw e; });
   }
   return ytPromise;
 }
+const music = () => youtube().then(yt => yt.music);
 
 // Caché corta: el inicio y las páginas de álbum repiten las mismas consultas.
 const cache = new Map(), TTL = 30 * 60 * 1000;
@@ -49,6 +50,17 @@ async function search(q, type) {
     if (type === 'album') return items.map(album);
     if (type === 'artist') return items.map(artist);
     return items.filter(x => x.item_type === 'song' || x.item_type === 'video' || !x.item_type).map(song);
+  });
+}
+
+// Canales de YouTube (no de YouTube Music) con ese nombre: nombre y foto original del canal.
+async function channels(q) {
+  return cached('c:' + q.toLowerCase(), async () => {
+    const r = await (await youtube()).search(q, { type: 'channel' });
+    return (r.results || []).filter(x => x && x.type === 'Channel' && x.author).map(c => {
+      const t = (c.author.thumbnails || [])[0];
+      return { name: str(c.author.name), thumbnail: t && t.url ? (t.url.startsWith('//') ? 'https:' + t.url : t.url) : '' };
+    });
   });
 }
 
@@ -118,4 +130,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, getAlbum, getArtist, explore, matchSong, plainLyrics };
+module.exports = { search, channels, getAlbum, getArtist, explore, matchSong, plainLyrics };

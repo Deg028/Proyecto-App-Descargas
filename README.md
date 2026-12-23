@@ -1,6 +1,6 @@
 # Tonea
 
-Pega un enlace, elige **video o MP3**, formato y calidad, y descarga. Tema «Noche coral» (grafito profundo con acento coral) y 11 temas más para elegir. El Inicio muestra tus artistas, un mosaico de tendencias con descarga rápida del audio y las canciones del momento.
+Pega un enlace, elige **video o MP3**, formato y calidad, y descarga. Diseño inspirado en Snaptube con la paleta rojo Ancona (`#550108`), amarillo Van Gogh (`#F5B70A`) y negro carbón (`#312520`), en dos temas: «Brasa» (oscuro) y «Lino» (claro). El Inicio muestra tus artistas con la foto original de su canal, las tendencias en tarjetas de video con descarga rápida del audio y un estante con las canciones del momento. Los iconos del menú se menean («wag») al pasar el cursor.
 
 ## Cómo abrirla
 
@@ -25,6 +25,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 - **Cookies (opcional), para sitios que exigen sesión como Instagram:** guarda un archivo `cookies.txt` (formato Netscape) en `data/`, o define `COOKIES_FROM_BROWSER=firefox` en `.env`. En Windows, las versiones recientes de Chrome cifran sus cookies de forma que yt-dlp no suele poder leerlas (Edge puede tener el mismo problema); con Firefox suele funcionar. Usa una cuenta secundaria: los sitios pueden bloquear cuentas por actividad automática.
 - **Mantener una lista descargada:** al descargar una lista, activa *Mantener la lista descargada*. Tonea la revisa al abrirse y cada 6 horas y baja solo lo nuevo, con las mismas opciones. Se gestionan en *Descargas → Listas que se mantienen descargadas* (se guardan en `data/synced.json`).
 - **Portada, datos y letra:** con *Portada y datos de la canción* el archivo lleva dentro título, artista, álbum y portada (cuadrada en la música); la portada también se guarda al lado como `.jpg`. Con *Guardar la letra*, se guarda un `.lrc` junto a la canción (sincronizada si la hay en [LRCLib](https://lrclib.net) o en los subtítulos que el autor subió al video; si no, la de YouTube Music sin tiempos). Muchos reproductores leen el `.lrc` solos. Al abrirse y cada 6 horas, Tonea vuelve a buscar la letra de las canciones que se quedaron sin ella o sin tiempos.
+- **Nombre de los archivos:** «Canción - Autor» (por ejemplo `テトリス - Hiiragi Magnetite.mp3`), sin el id del video ni la calidad, sea video o audio y en cualquier formato. El autor es el primer artista o, si no hay, el canal (sin el «- Topic» de YouTube Music). *Guardar* usa ese mismo nombre, también con los archivos descargados antes que aún llevan el id.
 - **Original (sin recomprimir):** el audio del sitio tal cual (en YouTube, Opus o AAC). Es la mejor calidad posible; el MP3 siempre pierde algo al convertir.
 - **SponsorBlock:** quita de los videos de YouTube los patrocinios, la autopromoción y, en los videoclips, las partes sin música, según lo marcado por la comunidad de [SponsorBlock](https://sponsor.ajay.app).
 - **Versión de álbum:** al pedir el audio de un videoclip, Tonea busca en YouTube Music la grabación del álbum (sin intros ni escenas, con artista y álbum correctos) y la descarga en su lugar. Se puede desactivar en cada descarga.
@@ -97,6 +98,10 @@ La app vive en esta misma carpeta (`Tonea`). No hay instalador: es la app de Ele
 ## Temas y contraste
 
 `npm run contrast` mide el contraste WCAG 2.2 de cada tema de `public/style.css` (texto 4.5:1, elementos de interfaz 3:1) y falla si algún par no llega. Ejecútalo al añadir o cambiar un tema.
+
+Los dos temas comparten los mismos tokens: `--accent` (botones y elementos activos: amarillo en «Brasa», rojo Ancona en «Lino»), `--brand` (insignias rojas, como las vistas de cada video) y `--hl` (realces amarillos, como la barrita del menú).
+
+**Fotos de los canales:** cada canal o artista muestra su foto original. Si se conoce el enlace del canal, se toma de su página; si solo hay nombre (los artistas de la biblioteca), del canal de YouTube que se llama igual o, si no hay, del artista de YouTube Music. Solo vale un nombre que coincida: si no hay ninguno, se ven las iniciales. Las fotos se guardan 7 días en el navegador.
 
 ## Tonea en el móvil (PWA)
 
