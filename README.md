@@ -60,6 +60,7 @@ En **Explorar** (o con *Abrir YouTube* en Inicio) los sitios se abren en el nave
 Al abrir Tonea aparece **¿Quién escucha?**: cada perfil tiene su nombre, su color, un PIN opcional de 4 cifras y su propia biblioteca.
 - **Entrada rápida:** se abre directamente en el último perfil usado, con *Continuar como…* y la tarjeta **Seguir escuchando** (la última canción, por donde iba). Abajo están los demás perfiles con cuántas canciones tienen, *Todos los perfiles* e *Invitado*.
 - **Carpetas:** el primer perfil que creas se queda con la biblioteca que ya había (`downloads/`); los siguientes usan `downloads/u_<id>`. Con perfiles creados, el invitado usa `downloads/u_guest`. Al borrar un perfil, sus canciones se quedan en el disco.
+- **Foto:** al crear o editar un perfil, toca el avatar (o *Subir foto*) y elige una imagen. Se recorta en cuadrado al centro y se reduce a 256 px; se guarda en `data/avatars/`. Si no hay foto, se ve la de Google (si está vinculado) o la inicial con el color.
 - **PIN:** se guarda cifrado (scrypt) en `data/profiles.json`. Tras 5 intentos fallidos el perfil se bloquea 30 segundos. Editar o borrar un perfil con PIN pide el PIN.
 - **Cambiar de perfil:** icono de cuenta (arriba a la derecha) → *Cambiar de perfil*.
 

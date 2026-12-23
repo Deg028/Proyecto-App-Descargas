@@ -59,6 +59,10 @@ try { profiles = { list: [], lastId: null, ...JSON.parse(fs.readFileSync(PROF_FI
 const saveProfiles = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(PROF_FILE, JSON.stringify(profiles, null, 1)); } catch { /* sin disco */ } };
 const profileById = id => profiles.list.find(p => p.id === id);
 const profileDir = p => (p.dir ? path.join(DL, p.dir) : DL);
+// Foto del perfil: la que se subió (data/avatars/<id>.jpg) o, si no hay, la de Google.
+const AVATARS = path.join(DATA, 'avatars');
+const avatarFile = p => path.join(AVATARS, p.id + '.jpg');
+const pictureOf = p => (p.photo ? '/api/profiles/' + p.id + '/photo?v=' + p.photo : (p.google && p.google.picture) || '');
 
 function getUser(req) {
   const sid = readCookie(req, 'tonea_sid'), s = sid && sessions[sid];
@@ -66,7 +70,7 @@ function getUser(req) {
   if (Date.now() - s.created > SESSION_TTL) { delete sessions[sid]; saveSessions(); return null; }
   if (s.profile) {
     const p = profileById(s.profile);
-    return p ? { id: p.id, name: p.name, color: p.color, picture: (p.google && p.google.picture) || '', email: (p.google && p.google.email) || '', profile: true } : null;
+    return p ? { id: p.id, name: p.name, color: p.color, picture: pictureOf(p), email: (p.google && p.google.email) || '', profile: true } : null;
   }
   return s.user;
 }
@@ -194,7 +198,7 @@ const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
 const publicProfile = p => ({
-  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, picture: (p.google && p.google.picture) || '',
+  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, picture: pictureOf(p),
   songs: songsIn(profileDir(p)), last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file)) ? p.last : null
 });
 function startSession(res, p) {
@@ -219,7 +223,16 @@ function readProfileFields(b, p) {
   if (b.name !== undefined && !name) return 'Escribe un nombre.';
   if (name && profiles.list.some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) return 'Ya hay un perfil con ese nombre.';
   if (b.newPin !== undefined && b.newPin !== null && !/^\d{4}$/.test(String(b.newPin))) return 'El PIN debe tener 4 cifras.';
+  let photo;
+  if (b.photo !== undefined && b.photo !== null) {
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.photo));
+    photo = m && Buffer.from(m[1], 'base64');
+    if (!photo || photo.length > 200000 || photo[0] !== 0xFF || photo[1] !== 0xD8) return 'La foto no es válida.';
+  }
   if (name) p.name = name;
+  if (photo) {
+    try { fs.mkdirSync(AVATARS, { recursive: true }); fs.writeFileSync(avatarFile(p), photo); p.photo = Date.now(); } catch { return 'No se pudo guardar la foto.'; }
+  } else if (b.photo === null && p.photo) { try { fs.unlinkSync(avatarFile(p)); } catch { /* ya no estaba */ } p.photo = 0; }
   if (COLORS.includes(b.color)) p.color = b.color;
   if (b.newPin === null) p.pin = null;
   else if (b.newPin !== undefined) { const salt = b64u(crypto.randomBytes(16)); p.pin = { salt, hash: hashPin(b.newPin, salt) }; }
@@ -268,10 +281,17 @@ app.delete('/api/profiles/:id', (req, res) => {
   const bad = checkPin(p, b.pin);
   if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
   profiles.list = profiles.list.filter(x => x !== p);
+  try { fs.unlinkSync(avatarFile(p)); } catch { /* no tenía foto */ }
   if (profiles.lastId === p.id) profiles.lastId = null;
   for (const [k, s] of Object.entries(sessions)) if (s.profile === p.id) delete sessions[k];
   saveProfiles(); saveSessions();
   res.json({ ok: true });
+});
+app.get('/api/profiles/:id/photo', (req, res) => {
+  const p = profileById(req.params.id);
+  if (!p || !p.photo || !fs.existsSync(avatarFile(p))) return res.status(404).end();
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');   // la URL cambia (?v=) cada vez que se sube otra
+  res.type('jpeg').sendFile(avatarFile(p));
 });
 // Lo último que sonó, para «Seguir escuchando».
 app.post('/api/profiles/me/last', (req, res) => {

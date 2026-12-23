@@ -101,7 +101,11 @@ function gatePin() {
 function gateForm() {
   const f = gate.form, editing = !!f.id;
   return gTop(`<button class="g-chip btn-like" data-g="back">← Volver</button>`) + `<main class="g-form">
-    ${pAvatar({ name: f.name || '?', color: f.color }, 'lg')}
+    <div class="g-photo">
+      <button type="button" class="g-pick" data-g="photo" aria-label="${formPic(f) ? 'Cambiar la foto' : 'Subir una foto'}">${pAvatar({ name: f.name || '?', color: f.color, picture: formPic(f) }, 'lg')}<span class="g-cam" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span></button>
+      <input type="file" id="gFile" accept="image/*" hidden>
+      <div class="g-photo-acts"><button type="button" class="g-link" data-g="photo">${formPic(f) ? 'Cambiar foto' : 'Subir foto'}</button>${f.photo || (f.photo === undefined && f.hasPhoto) ? '<button type="button" class="g-link" data-g="nophoto">Quitar foto</button>' : ''}</div>
+    </div>
     <h1>${editing ? 'Editar perfil' : 'Nuevo perfil'}</h1>
     <form id="gForm" novalidate>
       <label class="g-field"><span>Nombre</span><input id="gName" maxlength="24" autocomplete="off" value="${esc(f.name)}" autofocus></label>
@@ -161,8 +165,26 @@ async function switchProfile() {
   await loadAccount(false); state.files = []; loadFiles(); loadJobs();
   openGate('all');
 }
+// Foto que se ve en el formulario: la recién elegida, ninguna si se quitó, o la que ya tenía el perfil.
+const formPic = f => (f.photo === null ? '' : f.photo || f.picture || '');
+// Guarda lo escrito antes de volver a pintar el formulario.
+function syncForm() { const n = $('#gName'), c = $('#gPinOn'); if (n) gate.form.name = n.value; if (c) gate.form.pinOn = c.checked; }
+// Recorta la imagen al centro en cuadrado y la reduce a 256 px (JPEG), para que pese poco.
+function readPhoto(file) {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+      c.width = c.height = 256;
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.86));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('No se pudo abrir esa imagen.')); };
+    img.src = url;
+  });
+}
 function editForm(p, pin) {
-  gate.form = p ? { id: p.id, name: p.name, color: p.color, pinOn: p.locked, hadPin: p.locked, pin } : { name: '', color: Object.keys(PCOLORS)[account.data.profiles.length % 6], pinOn: false };
+  gate.form = p ? { id: p.id, name: p.name, color: p.color, pinOn: p.locked, hadPin: p.locked, pin, picture: p.picture, hasPhoto: (p.picture || '').startsWith('/api/profiles/') } : { name: '', color: Object.keys(PCOLORS)[account.data.profiles.length % 6], pinOn: false };
   gate.prev = gate.mode === 'pin' ? gate.prev : gate.mode; gate.mode = 'form'; gate.error = ''; renderGate();
 }
 async function submitForm() {
@@ -170,6 +192,7 @@ async function submitForm() {
   if (!name) { gate.error = 'Escribe un nombre.'; return renderGate(); }
   if (pinOn && !(f.hadPin && !pin) && !/^\d{4}$/.test(pin)) { gate.error = 'El PIN debe tener 4 cifras.'; f.name = name; f.pinOn = true; return renderGate(); }
   const body = { name, color: f.color };
+  if (f.photo !== undefined) body.photo = f.photo;
   if (!pinOn) body.newPin = f.hadPin || !f.id ? null : undefined;
   else if (pin) body.newPin = pin;
   try {
@@ -266,10 +289,21 @@ function initProfiles() {
     if (g === 'edit') { const p = byId(id); return p.locked ? pick(id, pin => editForm(p, pin)) : editForm(p); }
     if (g === 'back') return goBack();
     if (g === 'key') return pinKey(b.dataset.k);
-    if (g === 'color') { gate.form.color = b.dataset.c; gate.form.name = $('#gName').value; gate.form.pinOn = $('#gPinOn').checked; return renderGate(); }
+    if (g === 'color') { syncForm(); gate.form.color = b.dataset.c; return renderGate(); }
+    if (g === 'photo') return $('#gFile').click();
+    if (g === 'nophoto') { syncForm(); gate.form.photo = gate.form.hasPhoto ? null : undefined; return renderGate(); }
     if (g === 'delete') return deleteProfile();
   });
-  $('#gate').addEventListener('change', e => { if (e.target.id === 'gPinOn') { gate.form.pinOn = e.target.checked; gate.form.name = $('#gName').value; renderGate(); } });
+  $('#gate').addEventListener('change', async e => {
+    if (e.target.id === 'gPinOn') { syncForm(); return renderGate(); }
+    if (e.target.id === 'gFile' && e.target.files[0]) {
+      const file = e.target.files[0];
+      syncForm();
+      if (!file.type.startsWith('image/')) { gate.error = 'Elige una imagen (JPG, PNG, WebP…).'; return renderGate(); }
+      try { gate.form.photo = await readPhoto(file); gate.error = ''; } catch (err) { gate.error = err.message; }
+      renderGate();
+    }
+  });
   $('#gate').addEventListener('input', e => { if (e.target.id === 'gName') { const av = $('#gate .g-form .g-face'); if (av) av.firstChild.textContent = (e.target.value.trim().charAt(0) || '?').toUpperCase(); } });
   $('#gate').addEventListener('submit', e => { e.preventDefault(); submitForm(); });
   document.addEventListener('keydown', e => {
