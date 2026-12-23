@@ -582,6 +582,28 @@ app.get('/api/search', async (req, res) => {
   } catch (e) { res.status(422).json({ error: e.message }); }
 });
 
+// Sugerencias mientras se escribe en la barra de búsqueda: las mismas que da el buscador de YouTube
+// (si ese servicio falla, las de youtubei.js). Se guardan 10 minutos.
+const suggestCache = new Map();
+app.get('/api/suggest', async (req, res) => {
+  const q = String(req.query.q || '').replace(/\s+/g, ' ').trimStart().slice(0, 100);
+  if (!q.trim()) return res.json({ suggestions: [] });
+  const key = q.toLowerCase(), hit = suggestCache.get(key);
+  if (hit && Date.now() - hit.at < 600000) return res.json({ suggestions: hit.list });
+  let list = [];
+  try {
+    const r = await fetch('https://suggestqueries.google.com/complete/search?' + new URLSearchParams({ client: 'firefox', ds: 'yt', hl: 'es', gl: process.env.TONEA_COUNTRY || 'CO', ie: 'utf-8', oe: 'utf-8', q }), { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    list = (JSON.parse(new TextDecoder('utf-8').decode(await r.arrayBuffer()))[1] || []).map(String);
+  } catch {
+    try { list = (await ytm.suggestions(q)).map(String); } catch { return res.json({ suggestions: [] }); }
+  }
+  list = [...new Set(list.map(s => s.trim()).filter(Boolean))].slice(0, 10);
+  suggestCache.set(key, { at: Date.now(), list });
+  if (suggestCache.size > 500) suggestCache.delete(suggestCache.keys().next().value);
+  res.json({ suggestions: list });
+});
+
 // Foto del canal: la página del canal de YouTube la publica en og:image. Se guarda un día por canal.
 // Si la página no responde se lanza un error, para no guardar un fallo pasajero como «sin foto».
 const avatarCache = new Map(), AVATAR_TTL = 24 * 3600 * 1000;

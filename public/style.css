@@ -803,3 +803,49 @@ body.gated #app, body.gated .pbar { visibility: hidden; }
 /* ===== carátula de respaldo: si no hay ninguna imagen, una nota amarilla sobre rojo Ancona y carbón ===== */
 .noart { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23F5B70A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l11-2v13'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='17' cy='16' r='3'/%3E%3C/svg%3E") center / 40% no-repeat, linear-gradient(135deg, #550108, #312520) !important; }
 .vthumb.noart, .rel-thumb.noart { background-size: auto 42%, auto !important; }
+
+/* ===== sugerencias de búsqueda (como en YouTube y Snaptube) ===== */
+.searchbar { position: relative; }
+.suggest { position: absolute; left: 0; right: 0; top: calc(100% + 8px); margin: 0; padding: 8px 0; list-style: none; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); z-index: 30; max-height: min(70vh, 470px); overflow-y: auto; }
+.sug { display: flex; align-items: center; gap: 14px; min-height: 42px; padding: 0 8px 0 18px; cursor: pointer; font-size: 14.5px; }
+.sug > i { width: 18px; height: 18px; color: var(--muted); }
+.sug .sq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.sug .sq b { font-weight: 800; }
+.sug.hist .sq, .sug.hist > i { color: var(--accent); }
+.sug.on, .sug:hover { background: var(--surface2); }
+.sug button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center; flex: none; }
+.sug button:hover { color: var(--ink); background: var(--thumb); }
+.sug button i { width: 16px; height: 16px; }
+
+/* ===== ventanilla: el video sigue abajo a la derecha al cambiar de pantalla ===== */
+.pip-ctl, .pip-title { display: none; }
+.pip-ctl { position: absolute; top: 0; left: 0; right: 0; z-index: 3; justify-content: flex-end; gap: 4px; padding: 6px; background: linear-gradient(rgba(0,0,0,.65), transparent); opacity: 0; transition: opacity .15s; }
+.pip-btn { width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; }
+.pip-btn:hover { background: var(--accent); color: var(--accent-ink); }
+.pip-btn i { width: 18px; height: 18px; }
+.pip-title { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 22px 12px 8px; font-size: 12.5px; font-weight: 700; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.8)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+@keyframes pipIn { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+/* video de la página de video: la página queda invisible y solo el reproductor se ve, fijo en la esquina
+   (no se mueve de sitio en el documento: el reproductor de YouTube se recargaría) */
+#view-watch.pip { display: block !important; position: fixed; left: 0; top: 0; width: 0; height: 0; overflow: visible; visibility: hidden; pointer-events: none; animation: none; }
+#view-watch.pip .wp, .np.pip { visibility: visible; pointer-events: auto; position: fixed; left: auto; top: auto; right: 20px; bottom: 20px; width: 380px; max-width: calc(100vw - 32px); height: auto; aspect-ratio: 16 / 9; margin: 0; border-radius: 14px; overflow: hidden; z-index: 18; box-shadow: 0 18px 44px rgba(0,0,0,.55); animation: pipIn .22s ease-out; }
+#view-watch.pip .wp-bar { display: none; }
+#view-watch.pip .wp-shield, #view-watch.pip .wp-state { inset: 0; }
+#view-watch.pip .pip-ctl, #view-watch.pip .pip-title, .np.pip > .pip-ctl { display: flex; }
+#view-watch.pip .pip-title { display: block; }
+#view-watch.pip .wp:hover .pip-ctl, .np.pip:hover > .pip-ctl, .pip-ctl:focus-within { opacity: 1; }
+@media (hover: none) { .pip-ctl { opacity: 1; } }
+/* video de la biblioteca: la pantalla «Reproduciendo» se encoge a solo el video */
+.np.pip { inset: auto 20px 20px auto; background: #000; }
+.np > .pip-ctl { position: absolute; z-index: 3; }
+.np.pip::after, .np.pip .np-bg, .np.pip .np-head, .np.pip .np-side, .np.pip .np-meta, .np.pip #npSeek, .np.pip .np-times, .np.pip .np-ctrls, .np.pip .np-art { display: none !important; }
+.np.pip .np-body, .np.pip .np-stage { display: block; height: 100%; padding: 0; }
+.np.pip #media { display: block; width: 100%; height: 100%; max-height: none; border-radius: 0; object-fit: contain; }
+/* por encima de la barra del reproductor de la biblioteca */
+body.has-player #view-watch.pip .wp, body.has-player .np.pip { bottom: 104px; }
+@media (max-width: 760px) {
+  #view-watch.pip .wp, .np.pip { right: 10px; width: min(62vw, 300px); bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body.has-player #view-watch.pip .wp, body.has-player .np.pip { bottom: calc(168px + env(safe-area-inset-bottom)); }
+  .pip-btn { width: 32px; height: 32px; }
+  .suggest { position: fixed; left: 8px; right: 8px; top: calc(64px + env(safe-area-inset-top)); max-height: 60vh; }
+}

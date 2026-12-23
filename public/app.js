@@ -76,6 +76,8 @@ const ICONS = {
   mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="12" width="7" height="5" rx="1" fill="currentColor"/>',
   grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
+  fill: '<path d="M17 17L7 7M7 15V7h8"/>',
+  maximize: '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>',
   // Menú principal y Tendencias: los iconos del diseño, a dos tonos (trazo grueso y relleno suave, clases .tint y .solid)
   nhome: '<path d="M4.5 10.2 12 4l7.5 6.2V19a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19z" stroke-width="2.2"/><path d="M10 20.5v-3.8a2 2 0 0 1 4 0v3.8" stroke-width="2.2"/>',
   nexplore: '<path class="solid" fill-rule="evenodd" d="M10.5 3.5a7 7 0 1 1 0 14a7 7 0 1 1 0-14zM9 7.6v5.8l4.8-2.9z"/><path d="M15.6 15.6l4.9 4.9" stroke-width="2.6"/>',
@@ -131,11 +133,14 @@ const closeSheets = () => { if (!$('#sheetTheme').hidden) openSheet('theme', fal
 /* ============ navegación ============ */
 let currentView = 'home', booted = false;
 function show(view) {
+  const prev = currentView;
   if (view === 'watch' && currentView !== 'watch') state.from = currentView;
   if (['album', 'artist'].includes(view) && currentView !== view) state.back = currentView;
   currentView = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-  if (view !== 'watch') stopWatch();
+  if (view === 'watch') exitPip();
+  else if (prev === 'watch') { if (wMode !== 'none' && W.playing()) enterPip(); else stopWatch(); }
+  closeSuggest();
   // las páginas de video, álbum y artista mantienen marcada la sección desde la que se abrieron
   const base = v => (['watch', 'album', 'artist'].includes(v) ? null : v === 'browser' ? 'explore' : v);
   const tab = base(view) || (view === 'watch' ? base(state.from) : base(state.back)) || $('.rail button.on')?.dataset.view || 'home';
@@ -460,9 +465,62 @@ async function search(q, type) {
 }
 function submitBar(v) {
   v = String(v || '').trim(); if (!v) return;
+  closeSuggest();
+  if (!isUrl(v)) rememberSearch(v);
   $('#inpSearch').blur();
   if (isUrl(v)) openWatch({ url: v }); else search(v);
 }
+
+/* ============ sugerencias de búsqueda ============ */
+// Como en YouTube y Snaptube: mientras escribes salen sugerencias (lo que has escrito en normal y lo que falta en
+// negrita); con la barra vacía, tus búsquedas recientes, que se pueden quitar. Flechas para moverse, Intro para
+// buscar, Escape para cerrar. El botón de la flecha copia la sugerencia en la barra para seguir escribiendo.
+const sugBox = $('#suggest');
+let sugItems = [], sugActive = -1, sugSeq = 0, sugTimer = 0, sugTyped = '';
+const recentSearches = () => store.get('searches', []);
+function rememberSearch(q) { store.set('searches', [q, ...recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 20)); }
+function closeSuggest() {
+  sugBox.hidden = true; sugItems = []; sugActive = -1;
+  const i = $('#inpSearch'); i.setAttribute('aria-expanded', 'false'); i.removeAttribute('aria-activedescendant');
+}
+function renderSuggest(typed, remote) {
+  const t = typed.trimStart().toLowerCase();
+  if (isUrl(typed.trim())) return closeSuggest();
+  const hist = recentSearches().filter(h => !t || h.toLowerCase().startsWith(t.trim())).slice(0, t ? 3 : 8);
+  const rest = (remote || []).filter(q => !hist.some(h => h.toLowerCase() === q.toLowerCase())).slice(0, 10 - hist.length);
+  sugItems = [...hist.map(q => ({ q, hist: true })), ...rest.map(q => ({ q }))];
+  sugActive = -1;
+  if (!sugItems.length) return closeSuggest();
+  const shown = q => (t && q.toLowerCase().startsWith(t) ? esc(q.slice(0, t.length)) + '<b>' + esc(q.slice(t.length)) + '</b>' : '<b>' + esc(q) + '</b>');
+  sugBox.innerHTML = sugItems.map((x, i) => `<li role="option" id="sug-${i}" class="sug${x.hist ? ' hist' : ''}" data-si="${i}" aria-selected="false">
+      ${ic(x.hist ? 'history' : 'search')}<span class="sq">${shown(x.q)}</span>
+      ${x.hist ? `<button type="button" tabindex="-1" data-sdel="${i}" aria-label="Quitar «${esc(x.q)}» de las búsquedas recientes" title="Quitar">${ic('close')}</button>`
+        : `<button type="button" tabindex="-1" data-sfill="${i}" aria-label="Completar con «${esc(x.q)}»" title="Completar">${ic('fill')}</button>`}</li>`).join('');
+  paintIcons(sugBox);
+  sugBox.hidden = false; $('#inpSearch').setAttribute('aria-expanded', 'true'); $('#inpSearch').removeAttribute('aria-activedescendant');
+}
+function askSuggest() {
+  const typed = inp.value; sugTyped = typed; clearTimeout(sugTimer);
+  if (!typed.trim()) return renderSuggest('', []);
+  renderSuggest(typed, sugItems.filter(x => !x.hist).map(x => x.q));   // al momento, con lo que ya había
+  const seq = ++sugSeq;
+  sugTimer = setTimeout(async () => {
+    let list = [];
+    try { list = (await api('/api/suggest?q=' + encodeURIComponent(typed))).suggestions; } catch { return; }
+    if (seq !== sugSeq || inp.value !== typed || document.activeElement !== inp) return;
+    renderSuggest(typed, list);
+  }, 140);
+}
+function moveSuggest(d) {
+  if (sugBox.hidden || !sugItems.length) return askSuggest();
+  const n = sugItems.length;
+  sugActive = sugActive + d < -1 ? n - 1 : sugActive + d >= n ? -1 : sugActive + d;
+  $$('.sug', sugBox).forEach((li, i) => { li.classList.toggle('on', i === sugActive); li.setAttribute('aria-selected', i === sugActive); });
+  if (sugActive >= 0) { inp.value = sugItems[sugActive].q; inp.setAttribute('aria-activedescendant', 'sug-' + sugActive); $('#sug-' + sugActive).scrollIntoView({ block: 'nearest' }); }
+  else { inp.value = sugTyped; inp.removeAttribute('aria-activedescendant'); }
+  $('#btnClear').hidden = !inp.value;
+}
+function pickSuggest(q) { inp.value = q; $('#btnClear').hidden = false; submitBar(q); }
 
 /* ============ historial y me gusta (solo en este equipo) ============ */
 const histItem = r => ({ url: r.url, id: r.id || ytId(r.url), title: r.title, channel: r.channel || '', channelUrl: r.channelUrl || '', thumbnail: r.thumbnail || '', duration: r.duration || 0 });
@@ -782,6 +840,7 @@ function wPaint() {
 }
 function wIcon() {
   const playing = W.playing();
+  const pb = $('#pipPlay'); pb.innerHTML = ic(playing ? 'pause' : 'play'); pb.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir'); paintIcons(pb);
   const b = $('#wpPlay'); b.innerHTML = ic(playing ? 'pause' : 'play'); b.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir'); paintIcons(b);
   $('#wp').classList.toggle('paused', !playing);
 }
@@ -856,7 +915,21 @@ function directReady() {
   wFellBack = false;
   if (wPendingReason === 'error' || !(W.playing() && W.time() > 0.3)) fallBack(wPendingReason);   // si entretanto arrancó, se queda con YouTube
 }
-function stopWatch() { clearTimeout(wWatchdog); W.pause(); }
+// Pausa el video de la página de video (p. ej. al poner música de la biblioteca) y cierra su ventanilla.
+function stopWatch() { clearTimeout(wWatchdog); W.pause(); exitPip(); }
+
+/* ============ ventanilla: el video sigue en una esquina al cambiar de pantalla ============ */
+// El reproductor no se mueve de sitio en la página (si se moviera, el de YouTube se recargaría): solo cambia de forma
+// con CSS y queda fijo abajo a la derecha, por encima de lo demás.
+let pip = false;
+function enterPip() {
+  pip = true; $('#view-watch').classList.add('pip'); document.body.classList.add('has-pip');
+  $('#pipTitle').textContent = $('#wTitle').textContent; wIcon();
+}
+function exitPip() { if (!pip) return; pip = false; $('#view-watch').classList.remove('pip'); document.body.classList.remove('has-pip'); }
+$('#pipExpand').addEventListener('click', () => show('watch'));
+$('#pipPlay').addEventListener('click', () => $('#wpPlay').click());
+$('#pipClose').addEventListener('click', () => stopWatch());
 wv2.addEventListener('playing', () => { wState(''); wIcon(); });
 wv2.addEventListener('waiting', () => wState('<span class="spin"></span>'));
 ['play', 'pause', 'ended'].forEach(ev => wv2.addEventListener(ev, wIcon));
@@ -870,7 +943,7 @@ $('#wp').addEventListener('keydown', e => {
   e.preventDefault(); wPaint();
 });
 $('#wpPlay').addEventListener('click', () => { if (wMode === 'none') return; W.playing() ? W.pause() : W.play(); setTimeout(wIcon, 300); });
-$('#wpShield').addEventListener('click', () => $('#wpPlay').click());
+$('#wpShield').addEventListener('click', () => (pip ? show('watch') : $('#wpPlay').click()));
 $('#wpSeek').addEventListener('input', e => { if (wMode !== 'none' && wDur) { W.seek(e.target.value / 1000 * wDur); wPaint(); } });
 $('#wpVol').addEventListener('input', e => { W.setVolume(+e.target.value); if (+e.target.value) W.setMuted(false); wMuteIcon(); });
 $('#wpMute').addEventListener('click', () => { W.setMuted(!W.muted()); wMuteIcon(); });
@@ -1033,7 +1106,7 @@ $('#btnCloseTheme').addEventListener('click', () => openSheet('theme', false));
 $('#btnCloseAccount').addEventListener('click', () => openSheet('account', false));
 $('#overlay').addEventListener('click', closeSheets);
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (!$('#np').hidden) player.collapse(); else closeSheets(); }
+  if (e.key === 'Escape') { if (!$('#np').hidden && !$('#np').classList.contains('pip')) player.collapse(); else closeSheets(); }
   else if (e.key === '/' && !e.target.matches('input, textarea')) { e.preventDefault(); $('#inpSearch').focus(); }
 });
 // opciones de descarga: se guardan al cambiarlas
@@ -1065,7 +1138,20 @@ $('#btnClearHist').addEventListener('click', () => { store.set('recent', []); re
 
 // barra superior: busca, o abre el video si es un enlace
 const inp = $('#inpSearch');
-inp.addEventListener('input', () => { $('#btnClear').hidden = !inp.value; });
+inp.addEventListener('input', () => { $('#btnClear').hidden = !inp.value; askSuggest(); });
+inp.addEventListener('focus', askSuggest);
+inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp) closeSuggest(); }, 120));
+inp.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(e.key === 'ArrowDown' ? 1 : -1); }
+  else if (e.key === 'Escape' && !sugBox.hidden) { e.preventDefault(); e.stopPropagation(); inp.value = sugTyped || inp.value; closeSuggest(); }
+});
+sugBox.addEventListener('mousedown', e => e.preventDefault());   // que la barra no pierda el foco al tocar la lista
+sugBox.addEventListener('click', e => {
+  const del = e.target.closest('[data-sdel]'), fill = e.target.closest('[data-sfill]'), li = e.target.closest('[data-si]');
+  if (del) { const q = sugItems[+del.dataset.sdel].q; store.set('searches', recentSearches().filter(x => x !== q)); return askSuggest(); }
+  if (fill) { inp.value = sugItems[+fill.dataset.sfill].q + ' '; $('#btnClear').hidden = false; inp.focus(); return askSuggest(); }
+  if (li) pickSuggest(sugItems[+li.dataset.si].q);
+});
 $('#btnClear').addEventListener('click', () => { inp.value = ''; $('#btnClear').hidden = true; inp.focus(); });
 $('#formSearch').addEventListener('submit', e => { e.preventDefault(); submitBar(inp.value); });
 $('#btnPaste').addEventListener('click', async () => {

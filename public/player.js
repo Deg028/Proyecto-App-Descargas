@@ -101,6 +101,7 @@ window.player = (() => {
     $('#pbArtist').textContent = $('#npArtist').textContent = [f.artist, f.album].filter(Boolean).join(' · ');
     $('#npBg').style.backgroundImage = cover ? `url("${cover.replace(/"/g, '%22')}")` : 'none';
     $('#np').classList.toggle('is-video', f.kind === 'video');
+    if (f.kind !== 'video' && $('#np').classList.contains('pip')) { $('#np').hidden = true; setPip(false); }
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: titleOf(f), artist: f.artist || '', album: f.album || '', artwork: cover ? [{ src: new URL(cover, location.href).href, sizes: '512x512', type: 'image/jpeg' }] : [] });
     }
@@ -124,11 +125,23 @@ window.player = (() => {
     paintLyric(t);
   }
   function open(tab) {
-    $('#np').hidden = false; document.body.classList.add('np-open');
+    $('#np').hidden = false; setPip(false);
     if (tab) setTab(tab);
     $('#np [data-pc="collapse"]').focus();
   }
-  function collapse() { if ($('#np').hidden) return; $('#np').hidden = true; document.body.classList.remove('np-open'); }
+  // Al cerrar la pantalla de reproducción con un video sonando, el video sigue en una ventanilla abajo a la derecha.
+  function collapse() {
+    const np = $('#np'); if (np.hidden) return;
+    if (np.classList.contains('is-video') && !media.paused) return setPip(true);
+    np.hidden = true; setPip(false); document.body.classList.remove('np-open');
+  }
+  function setPip(on) {
+    const np = $('#np'); np.classList.toggle('pip', on); document.body.classList.toggle('np-open', !on && !np.hidden);
+    if (on) { np.removeAttribute('aria-modal'); np.setAttribute('role', 'region'); np.setAttribute('aria-label', 'Video en ventanilla'); }
+    else { np.setAttribute('aria-modal', 'true'); np.setAttribute('role', 'dialog'); np.setAttribute('aria-label', 'Reproduciendo'); }
+  }
+  // cerrar la ventanilla: el video se pausa (la barra de abajo sigue para retomarlo)
+  function closePip() { pause(); const np = $('#np'); np.hidden = true; setPip(false); }
   function setTab(t) {
     $$('.np-tabs button').forEach(b => { const on = b.dataset.npt === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('#npLyrics').hidden = t !== 'lyrics'; $('#npQueue').hidden = t !== 'queue'; $('#npSound').hidden = t !== 'sound';
@@ -308,6 +321,8 @@ window.player = (() => {
     else if (c === 'lyrics') open('lyrics');
     else if (c === 'queue') open('queue');
     else if (c === 'collapse') collapse();
+    else if (c === 'pipexpand') open();
+    else if (c === 'pipclose') closePip();
     else if (c === 'mini') mini();
     else if (c === 'close') close();
   });
@@ -343,5 +358,6 @@ window.player = (() => {
     for (const [k, fn] of Object.entries(h)) { try { navigator.mediaSession.setActionHandler(k, fn); } catch { /* acción no soportada */ } }
   }
 
+  media.addEventListener('play', () => { const np = $('#np'); if (np.hidden && np.classList.contains('is-video')) { np.hidden = false; setPip(true); } });
   return { playList, pause, collapse, open, get current() { const f = cur(); return f ? f.name : null; } };
 })();

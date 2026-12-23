@@ -72,6 +72,9 @@ async function channels(q) {
   });
 }
 
+// Sugerencias de búsqueda de YouTube (respaldo de /api/suggest).
+const suggestions = async q => (await (await youtube()).getSearchSuggestions(q)).map(str);
+
 async function getAlbum(id) {
   return cached('a:' + id, async () => {
     const a = await (await music()).getAlbum(id);
@@ -138,4 +141,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, getAlbum, getArtist, explore, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, matchSong, plainLyrics };

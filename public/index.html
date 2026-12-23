@@ -37,9 +37,11 @@
     <form id="formSearch" class="searchbar" role="search" autocomplete="off">
       <i data-icon="search"></i>
       <label class="sr-only" for="inpSearch">Buscar videos o pegar un enlace</label>
-      <input id="inpSearch" type="search" placeholder="Busca videos o pega un enlace" spellcheck="false">
+      <input id="inpSearch" type="search" placeholder="Busca videos o pega un enlace" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
       <button type="button" class="bar-btn" id="btnClear" aria-label="Borrar" hidden><i data-icon="close"></i></button>
       <button type="button" class="bar-btn" id="btnPaste" aria-label="Pegar el enlace copiado" title="Pegar enlace"><i data-icon="clipboard"></i></button>
+      <!-- sugerencias mientras se escribe (y búsquedas recientes con la barra vacía) -->
+      <ul class="suggest" id="suggest" role="listbox" aria-label="Sugerencias de búsqueda" hidden></ul>
     </form>
     <div class="top-actions">
       <button class="icon-btn ghost" data-view="downloads" id="btnQueue" aria-label="Descargas"><i data-icon="download"></i><b class="badge" id="topCount" hidden></b></button>
@@ -105,6 +107,13 @@
             <img id="wpPoster" alt="" hidden>
             <button class="wp-shield" id="wpShield" aria-label="Reproducir o pausar"></button>
             <div class="wp-state" id="wpState" hidden></div>
+            <!-- ventanilla: el video sigue en una esquina al cambiar de pantalla -->
+            <div class="pip-ctl" id="pipCtl">
+              <button class="pip-btn" id="pipExpand" aria-label="Volver al video" title="Volver al video"><i data-icon="maximize"></i></button>
+              <button class="pip-btn" id="pipPlay" aria-label="Pausar"><i data-icon="pause"></i></button>
+              <button class="pip-btn" id="pipClose" aria-label="Cerrar la ventanilla" title="Cerrar"><i data-icon="close"></i></button>
+            </div>
+            <span class="pip-title" id="pipTitle"></span>
             <div class="wp-bar" id="wpBar">
               <input type="range" id="wpSeek" min="0" max="1000" value="0" aria-label="Posición">
               <div class="wp-row">
@@ -319,6 +328,12 @@
 
 <div class="np" id="np" role="dialog" aria-modal="true" aria-label="Reproduciendo" hidden>
   <div class="np-bg" id="npBg" aria-hidden="true"></div>
+  <!-- ventanilla de un video de la biblioteca -->
+  <div class="pip-ctl np-pip-ctl">
+    <button class="pip-btn" data-pc="pipexpand" aria-label="Abrir la pantalla de reproducción" title="Abrir"><i data-icon="maximize"></i></button>
+    <button class="pip-btn" data-pc="toggle" aria-label="Pausar"><i data-icon="pause"></i></button>
+    <button class="pip-btn" data-pc="pipclose" aria-label="Cerrar la ventanilla" title="Cerrar"><i data-icon="close"></i></button>
+  </div>
   <div class="np-head">
     <button class="icon-btn" data-pc="collapse" aria-label="Cerrar la pantalla de reproducción"><i data-icon="down"></i></button>
     <span class="label">Reproduciendo</span>

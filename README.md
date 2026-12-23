@@ -36,6 +36,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 - **Tendencias para ti:** en Inicio, delante de las tendencias generales, va lo nuevo de los canales que te importan: tus suscripciones de YouTube si el perfil tiene Google vinculado con permiso de YouTube (en el orden de relevancia que da tu cuenta), los canales que sigues en Tonea (*Suscribirse* en un video) y los artistas con más canciones en tu biblioteca. La primera vez tarda unos segundos; después se guarda 30 minutos.
 - **Carátulas:** si la de YouTube no carga, se usa la miniatura del video, luego la carátula de iTunes con ese título y artista y, si no hay ninguna, un dibujo con los colores de la app (nunca un icono roto).
 - **Inicio → Música:** álbumes y sencillos nuevos, canciones en tendencia y videos musicales nuevos (país: `TONEA_COUNTRY` en `.env`, por defecto `CO`).
+- **Sugerencias al escribir:** como en el buscador de YouTube o Snaptube, mientras escribes salen sugerencias (lo que falta, en negrita); con la barra vacía, tus búsquedas recientes, que puedes quitar con la ×. Flechas ↑/↓ para elegir, Intro para buscar, Escape para cerrar y la flecha ↖ para copiar la sugerencia en la barra y seguir escribiendo.
 - **Búsqueda:** las pestañas *Canciones*, *Álbumes* y *Artistas* buscan en YouTube Music. Cada canción tiene un botón para bajar su audio al momento; los álbumes se bajan completos desde su página, eligiendo el formato.
 - Usa la librería [youtubei.js](https://github.com/LuanRT/YouTube.js) (MIT), que habla con la misma API que music.youtube.com, sin cuenta.
 
@@ -49,6 +50,8 @@ Al reproducir algo de la **Biblioteca**, la lista visible queda como cola y apar
 - **App de escritorio:** icono en la bandeja con los controles; si cierras la ventana mientras suena música, Tonea sigue sonando en la bandeja (*Salir* en su menú la cierra del todo). **Ctrl+M** o el botón del mini reproductor deja una tira pequeña siempre encima.
 
 ## Ver videos dentro de Tonea (sin la interfaz de YouTube)
+
+**Ventanilla:** si cambias de pantalla mientras suena un video (de YouTube o de tu biblioteca), sigue en una ventanilla abajo a la derecha, sin cortarse. Al pasar el cursor aparecen *Volver al video*, pausar y cerrar; tocar el video también lo abre en grande. Poner música de la biblioteca cierra la ventanilla del video de YouTube, para que no suenen dos cosas a la vez.
 
 **Explorar** muestra videos por categorías o por búsqueda, con la interfaz de Tonea. Al tocar uno se reproduce en el reproductor propio (YouTube IFrame Player API) con controles de Tonea: pausa, barra de progreso, volumen y pantalla completa, y la lista **Más como este**. Funciona tanto en la app de escritorio como en el navegador.
 
