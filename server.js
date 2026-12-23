@@ -7,6 +7,8 @@ const os = require('os');
 const QR = require('qrcode');
 const ytm = require('./music');
 const { findLyrics, romanize, setSubtitleSource } = require('./lyrics');
+const S = require('./security');
+const tunnel = require('./tunnel');
 
 const ROOT = __dirname;
 const BIN = path.join(ROOT, 'bin');
@@ -29,8 +31,12 @@ const HOST = process.env.HOST || '127.0.0.1';
 const MAX_PARALLEL = 2;
 
 fs.mkdirSync(DL, { recursive: true });
+S.setLogDir(DATA);
 
 const app = express();
+app.disable('x-powered-by');
+app.use(S.headers);
+app.use(S.sameOrigin);
 app.use(express.json({ limit: '300kb' })); // las listas envían hasta 200 elementos
 
 // ---------- sesiones (qué perfil está abierto en cada navegador) ----------
@@ -42,6 +48,12 @@ const b64u = b => Buffer.from(b).toString('base64url');
 let sessions = {};
 try { sessions = JSON.parse(fs.readFileSync(SESS_FILE, 'utf8')); } catch { /* primera vez */ }
 const saveSessions = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SESS_FILE, JSON.stringify(sessions)); } catch { /* sin disco */ } };
+// Las sesiones se guardan por la huella de la cookie, no por la cookie: quien copie sessions.json no puede usarlas.
+// (Las de antes, guardadas con la cookie tal cual, se convierten al arrancar.)
+if (Object.keys(sessions).some(k => !S.isSidKey(k))) {
+  for (const k of Object.keys(sessions)) if (!S.isSidKey(k)) { sessions[S.sidKey(k)] = sessions[k]; delete sessions[k]; }
+  saveSessions();
+}
 
 function readCookie(req, name) {
   const c = (req.headers.cookie || '').split(/;\s*/).find(x => x.startsWith(name + '='));
@@ -54,6 +66,11 @@ const PROF_FILE = path.join(DATA, 'profiles.json');
 let profiles = { list: [], lastId: null };
 try { profiles = { list: [], lastId: null, ...JSON.parse(fs.readFileSync(PROF_FILE, 'utf8')) }; } catch { /* ninguno todavía */ }
 const saveProfiles = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(PROF_FILE, JSON.stringify(profiles, null, 1)); } catch { /* sin disco */ } };
+// Los tokens de YouTube de cada perfil se guardan cifrados (los de antes, en claro, se cifran al arrancar).
+if (profiles.list.some(p => p.google && p.google.yt && p.google.yt.refresh)) {
+  for (const p of profiles.list) { const y = p.google && p.google.yt; if (y && y.refresh) p.google.yt = { enc: S.seal({ refresh: y.refresh, access: y.access }), exp: y.exp }; }
+  saveProfiles();
+}
 const profileById = id => profiles.list.find(p => p.id === id);
 const profileDir = p => (p.dir ? path.join(DL, p.dir) : DL);
 // Foto del perfil: la que se subió (data/avatars/<id>.jpg) o, si no hay, la de Google.
@@ -62,9 +79,9 @@ const avatarFile = p => path.join(AVATARS, p.id + '.jpg');
 const pictureOf = p => (p.photo ? '/api/profiles/' + p.id + '/photo?v=' + p.photo : (p.google && p.google.picture) || '');
 
 function getUser(req) {
-  const sid = readCookie(req, 'tonea_sid'), s = sid && sessions[sid];
+  const sid = readCookie(req, 'tonea_sid'), key = sid && S.sidKey(sid), s = key && sessions[key];
   if (!s) return null;
-  if (Date.now() - s.created > SESSION_TTL) { delete sessions[sid]; saveSessions(); return null; }
+  if (Date.now() - s.created > SESSION_TTL) { delete sessions[key]; saveSessions(); return null; }
   if (s.profile) {
     const p = profileById(s.profile);
     return p ? { id: p.id, name: p.name, color: p.color, picture: pictureOf(p), email: (p.google && p.google.email) || '', profile: true } : null;
@@ -87,25 +104,39 @@ const msgPage = (title, msg) => `<!doctype html><meta charset="utf-8"><meta name
 // La clave sale de TONEA_TOKEN o se genera una vez y se guarda en data/token.txt. Se entrega con ?t=CLAVE y queda en una cookie.
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 const EXPOSED = !LOOPBACK.includes(HOST);
-const TOKEN_FILE = path.join(DATA, 'token.txt');
+// Túnel de Cloudflare (acceso por Internet con HTTPS): TONEA_TUNNEL=1 o --tunnel; con CLOUDFLARE_TUNNEL_TOKEN, túnel fijo.
+const TUNNEL = /^(1|true|si|sí)$/i.test(process.env.TONEA_TUNNEL || '') || !!process.env.CLOUDFLARE_TUNNEL_TOKEN;
+// La clave vive en la carpeta privada del usuario (fuera de data/, que puede ir a OneDrive). La de antes se mueve allí.
+const TOKEN_FILE = path.join(S.SECRET_DIR, 'token.txt'), OLD_TOKEN_FILE = path.join(DATA, 'token.txt');
 function loadToken() {
   if (process.env.TONEA_TOKEN) return process.env.TONEA_TOKEN;
-  try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); if (t) return t; } catch { /* primera vez */ }
-  const t = b64u(crypto.randomBytes(18));
-  try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(TOKEN_FILE, t); } catch { /* sin disco: la clave dura hasta reiniciar */ }
-  return t;
+  try {
+    const old = fs.readFileSync(OLD_TOKEN_FILE, 'utf8').trim();
+    if (old) { fs.mkdirSync(S.SECRET_DIR, { recursive: true }); fs.writeFileSync(TOKEN_FILE, old, { mode: 0o600 }); }
+    fs.unlinkSync(OLD_TOKEN_FILE);
+  } catch { /* no había clave antigua */ }
+  return S.readOrCreate(TOKEN_FILE, () => b64u(crypto.randomBytes(24)));
 }
-const TOKEN = EXPOSED ? loadToken() : '';
+let TOKEN = loadToken();
 const sameToken = v => { const a = Buffer.from(String(v || '')), b = Buffer.from(TOKEN); return a.length === b.length && crypto.timingSafeEqual(a, b); };
-const isLocal = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+const isLocal = S.isPc;   // solo lo que llega del propio PC (lo que entra por el túnel también llega por 127.0.0.1, pero no cuenta)
 const PUBLIC_PATHS = /^\/(manifest\.webmanifest|icon[^/]*)$/;
+// 20 claves incorrectas en 15 minutos bloquean esa dirección 15 minutos (adivinar la clave es imposible en la práctica:
+// tiene 32 caracteres aleatorios, pero así ni se intenta).
+const badKey = S.limiter({ max: 20, win: 15 * 60000, block: 15 * 60000 });
 app.use((req, res, next) => {
-  if (!EXPOSED || isLocal(req) || PUBLIC_PATHS.test(req.path)) return next();
+  if (isLocal(req) || PUBLIC_PATHS.test(req.path)) return next();
+  const ip = S.clientIp(req), wait = badKey.blocked(ip);
+  if (wait) { res.setHeader('Retry-After', String(wait)); return res.status(429).send(msgPage('Demasiados intentos', 'Este dispositivo usó muchas claves incorrectas. Espera unos minutos y vuelve a escanear el código del PC.')); }
   if (sameToken(readCookie(req, 'tonea_key'))) return next();
   if (sameToken(req.query.t)) {
-    res.setHeader('Set-Cookie', `tonea_key=${encodeURIComponent(TOKEN)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000`);
-    return req.method === 'GET' && !/^\/(api|files)\//.test(req.path) ? res.redirect(req.path) : next();
+    res.setHeader('Set-Cookie', `tonea_key=${encodeURIComponent(TOKEN)}; ${S.cookieAttrs(req)}; Max-Age=31536000`);
+    S.logEvent('dispositivo-nuevo', req, { ua: String(req.headers['user-agent'] || '').slice(0, 120) });
+    if (req.method !== 'GET' || /^\/(api|files)\//.test(req.path)) return next();
+    const q = new URLSearchParams(req.query); q.delete('t');   // se quita la clave de la dirección (y se conserva lo demás)
+    return res.redirect(req.path + (q.toString() ? '?' + q : ''));
   }
+  if (req.query.t || readCookie(req, 'tonea_key')) S.logEvent(badKey.fail(ip) ? 'bloqueo-clave' : 'clave-incorrecta', req, { path: req.path.slice(0, 60) });
   if (req.path.startsWith('/api/') || req.path.startsWith('/files/')) return res.status(401).json({ error: 'Falta la clave de acceso de Tonea.' });
   res.status(401).send(msgPage('Acceso protegido', 'Abre Tonea con el enlace o el código QR que muestra el PC (npm run qr), o añade ?t=TU_CLAVE a la dirección.'));
 });
@@ -121,50 +152,100 @@ function lanAddresses() {
 // Solo responde en el propio PC: los enlaces llevan la clave de acceso.
 app.get('/api/lan', async (req, res) => {
   if (!isLocal(req)) return res.status(403).json({ error: 'Solo disponible en el PC.' });
-  if (!EXPOSED) return res.json({ exposed: false, links: [] });
-  const links = await Promise.all(lanAddresses().map(async a => {
+  const links = !EXPOSED ? [] : await Promise.all(lanAddresses().map(async a => {
     const url = `http://${a.ip}:${PORT}/?t=${TOKEN}`;
     return { name: a.name, url, svg: await QR.toString(url, { type: 'svg', margin: 1, width: 200 }) };
   }));
-  res.json({ exposed: true, links });
+  let internet = null;
+  if (TUNNEL) {
+    const t = tunnel.state, url = t.url ? t.url + '/?t=' + TOKEN : '';
+    internet = { status: t.status, mode: t.mode, error: t.error, url, svg: url ? await QR.toString(url, { type: 'svg', margin: 1, width: 200 }) : '' };
+  }
+  res.json({ exposed: EXPOSED, links, internet });
+});
+
+// ---------- seguridad (solo desde el propio PC) ----------
+// Qué ha pasado (intentos fallidos, bloqueos, dispositivos nuevos), qué sesiones hay abiertas y botones de emergencia.
+app.get('/api/security', (req, res) => {
+  if (!isLocal(req)) return res.status(403).json({ error: 'Solo disponible en el PC.' });
+  const list = Object.values(sessions).filter(x => Date.now() - x.created < SESSION_TTL)
+    .map(x => ({ profile: (profileById(x.profile) || {}).name || '', via: x.via || 'pc', ip: x.ip || '', created: x.created }))
+    .sort((a, b) => b.created - a.created);
+  res.json({ log: S.readLog(30), sessions: list, noPin: profiles.list.filter(p => !p.pin).map(p => p.name), tunnel: TUNNEL, exposed: EXPOSED, fixedKey: !!process.env.TONEA_TOKEN });
+});
+// Cierra las sesiones de los demás dispositivos (la de este PC sigue abierta).
+app.post('/api/security/logout-others', (req, res) => {
+  if (!isLocal(req)) return res.status(403).json({ error: 'Solo disponible en el PC.' });
+  const mine = readCookie(req, 'tonea_sid'), keep = mine && S.sidKey(mine);
+  let n = 0;
+  for (const k of Object.keys(sessions)) if (k !== keep && sessions[k].via && sessions[k].via !== 'pc') { delete sessions[k]; n++; }
+  saveSessions(); S.logEvent('sesiones-cerradas', req, { n });
+  res.json({ closed: n });
+});
+// Cambia la clave de acceso: los teléfonos que tenían la anterior dejan de entrar y hay que volver a escanear el código.
+app.post('/api/security/new-key', (req, res) => {
+  if (!isLocal(req)) return res.status(403).json({ error: 'Solo disponible en el PC.' });
+  if (process.env.TONEA_TOKEN) return res.status(400).json({ error: 'La clave está fijada con TONEA_TOKEN en .env: cámbiala allí.' });
+  TOKEN = b64u(crypto.randomBytes(24));
+  try { fs.mkdirSync(S.SECRET_DIR, { recursive: true }); fs.writeFileSync(TOKEN_FILE, TOKEN, { mode: 0o600 }); } catch { /* dura hasta reiniciar */ }
+  for (const k of Object.keys(sessions)) if (sessions[k].via && sessions[k].via !== 'pc') delete sessions[k];
+  saveSessions(); S.logEvent('clave-cambiada', req);
+  res.json({ ok: true });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  const sid = readCookie(req, 'tonea_sid');
-  if (sid && sessions[sid]) { delete sessions[sid]; saveSessions(); }
-  res.setHeader('Set-Cookie', 'tonea_sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+  const sid = readCookie(req, 'tonea_sid'), key = sid && S.sidKey(sid);
+  if (key && sessions[key]) { delete sessions[key]; saveSessions(); }
+  res.setHeader('Set-Cookie', `tonea_sid=; ${S.cookieAttrs(req)}; Max-Age=0`);
   res.json({ ok: true });
 });
 
 const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
-const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
 const publicProfile = p => ({
-  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, youtube: !!(p.google && p.google.yt), picture: pictureOf(p),
+  id: p.id, name: p.name, color: p.color, locked: !!p.pin, pinLen: p.pin ? p.pin.len || 4 : 0, google: !!p.google, youtube: !!(p.google && p.google.yt), picture: pictureOf(p),
   songs: songsIn(profileDir(p)), last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file)) ? p.last : null
 });
-function startSession(res, p) {
+function startSession(req, res, p) {
   const sid = b64u(crypto.randomBytes(32));
-  sessions[sid] = { profile: p.id, created: Date.now() }; saveSessions();
+  sessions[S.sidKey(sid)] = { profile: p.id, created: Date.now(), via: S.where(req), ip: S.clientIp(req) }; saveSessions();
   p.lastUsed = Date.now(); profiles.lastId = p.id; saveProfiles();
-  res.setHeader('Set-Cookie', `tonea_sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}`);
+  if (!isLocal(req)) S.logEvent('entrada', req, { perfil: p.name });
+  res.setHeader('Set-Cookie', `tonea_sid=${sid}; ${S.cookieAttrs(req)}; Max-Age=${SESSION_TTL / 1000}`);
 }
-// Comprueba el PIN de un perfil. Tras 5 fallos seguidos, el perfil queda bloqueado 30 segundos.
-function checkPin(p, pin) {
+// Comprueba el PIN de un perfil.
+// - Cada 5 fallos seguidos el perfil se bloquea, y cada bloqueo dura el doble que el anterior: 30 s, 1 min, 2 min…
+//   hasta 1 hora. Un acierto lo deja a cero. (Probar los 10 000 PIN de 4 cifras llevaría meses.)
+// - Además, 10 fallos en 15 minutos desde un mismo dispositivo lo bloquean 15 minutos, pruebe el perfil que pruebe.
+const pinByIp = S.limiter({ max: 10, win: 15 * 60000, block: 15 * 60000 });
+const waitText = s => (s < 90 ? s + ' s' : Math.ceil(s / 60) + ' min');
+function checkPin(p, pin, req) {
   if (!p.pin) return null;
-  const now = Date.now();
-  if (p.lockUntil && now < p.lockUntil) return `Demasiados intentos. Espera ${Math.ceil((p.lockUntil - now) / 1000)} s.`;
-  const a = Buffer.from(hashPin(pin || '', p.pin.salt), 'hex'), b = Buffer.from(p.pin.hash, 'hex');
-  if (/^\d{4}$/.test(String(pin || '')) && crypto.timingSafeEqual(a, b)) { p.fails = 0; return null; }
+  const now = Date.now(), ip = S.clientIp(req), byIp = pinByIp.blocked(ip);
+  if (byIp) return `Demasiados intentos desde este dispositivo. Espera ${waitText(byIp)}.`;
+  if (p.lockUntil && now < p.lockUntil) return `Demasiados intentos. Espera ${waitText(Math.ceil((p.lockUntil - now) / 1000))}.`;
+  const ok = /^\d{4,8}$/.test(String(pin || '')) && S.verifyPin(p.pin, String(pin));
+  if (ok === 'otra-clave') return isLocal(req) ? null : 'Este PIN se creó con la clave secreta de otro equipo. Entra desde el propio PC y vuelve a ponerlo en «Editar perfil».';
+  if (ok) {
+    p.fails = 0; p.lockLevel = 0;
+    if (p.pin.v !== 2) { p.pin = S.makePin(String(pin)); saveProfiles(); }   // los PIN de antes pasan al formato nuevo
+    return null;
+  }
   p.fails = (p.fails || 0) + 1;
-  if (p.fails >= 5) { p.fails = 0; p.lockUntil = now + 30000; }
+  S.logEvent('pin-incorrecto', req, { perfil: p.name });
+  if (pinByIp.fail(ip)) S.logEvent('bloqueo-dispositivo', req, { perfil: p.name });
+  if (p.fails >= 5) {
+    p.fails = 0; p.lockLevel = Math.min((p.lockLevel || 0) + 1, 8);
+    const secs = Math.min(3600, 30 * 2 ** (p.lockLevel - 1)); p.lockUntil = now + secs * 1000;
+    S.logEvent('bloqueo-perfil', req, { perfil: p.name, segundos: secs });
+  }
   return 'PIN incorrecto.';
 }
 function readProfileFields(b, p) {
   const name = String(b.name || '').trim().slice(0, 24);
   if (b.name !== undefined && !name) return 'Escribe un nombre.';
   if (name && profiles.list.some(x => x !== p && x.name.toLowerCase() === name.toLowerCase())) return 'Ya hay un perfil con ese nombre.';
-  if (b.newPin !== undefined && b.newPin !== null && !/^\d{4}$/.test(String(b.newPin))) return 'El PIN debe tener 4 cifras.';
+  if (b.newPin !== undefined && b.newPin !== null && !/^\d{4,8}$/.test(String(b.newPin))) return 'El PIN debe tener de 4 a 8 cifras.';
   let photo;
   if (b.photo !== undefined && b.photo !== null) {
     const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.photo));
@@ -177,7 +258,7 @@ function readProfileFields(b, p) {
   } else if (b.photo === null && p.photo) { try { fs.unlinkSync(avatarFile(p)); } catch { /* ya no estaba */ } p.photo = 0; }
   if (COLORS.includes(b.color)) p.color = b.color;
   if (b.newPin === null) p.pin = null;
-  else if (b.newPin !== undefined) { const salt = b64u(crypto.randomBytes(16)); p.pin = { salt, hash: hashPin(b.newPin, salt) }; }
+  else if (b.newPin !== undefined) p.pin = S.makePin(String(b.newPin));
   return null;
 }
 
@@ -193,25 +274,31 @@ app.post('/api/profiles', (req, res) => {
   if (err) return res.status(400).json({ error: err });
   p.dir = profiles.list.length ? 'u_' + p.id : '';   // el primero adopta la biblioteca que ya había
   profiles.list.push(p);
-  startSession(res, p);
+  startSession(req, res, p);
   res.status(201).json(publicProfile(p));
 });
 app.post('/api/profiles/:id/login', (req, res) => {
   const p = profileById(req.params.id);
   if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
-  const err = checkPin(p, req.body && req.body.pin);
+  const err = checkPin(p, req.body && req.body.pin, req);
   if (err) { saveProfiles(); return res.status(403).json({ error: err }); }
-  startSession(res, p);
+  startSession(req, res, p);
   res.json(publicProfile(p));
 });
 // Editar o borrar un perfil pide su PIN (si lo tiene), aunque sea el perfil abierto.
 app.patch('/api/profiles/:id', (req, res) => {
   const p = profileById(req.params.id), b = req.body || {};
   if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
-  const bad = checkPin(p, b.pin);
+  const bad = checkPin(p, b.pin, req);
   if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
   const err = readProfileFields(b, p);
   if (err) return res.status(400).json({ error: err });
+  // con PIN nuevo (o sin PIN), se cierran las sesiones de ese perfil en los demás dispositivos
+  if (b.newPin !== undefined) {
+    const mine = readCookie(req, 'tonea_sid'), keep = mine && S.sidKey(mine);
+    for (const [k, x] of Object.entries(sessions)) if (x.profile === p.id && k !== keep) delete sessions[k];
+    saveSessions(); S.logEvent('pin-cambiado', req, { perfil: p.name });
+  }
   if (b.google === false) p.google = null;
   saveProfiles();
   res.json(publicProfile(p));
@@ -220,8 +307,9 @@ app.patch('/api/profiles/:id', (req, res) => {
 app.delete('/api/profiles/:id', (req, res) => {
   const p = profileById(req.params.id), b = req.body || {};
   if (!p) return res.status(404).json({ error: 'Ese perfil ya no existe.' });
-  const bad = checkPin(p, b.pin);
+  const bad = checkPin(p, b.pin, req);
   if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
+  S.logEvent('perfil-borrado', req, { perfil: p.name });
   profiles.list = profiles.list.filter(x => x !== p);
   try { fs.unlinkSync(avatarFile(p)); } catch { /* no tenía foto */ }
   if (profiles.lastId === p.id) profiles.lastId = null;
@@ -285,7 +373,7 @@ async function pollGoogle(handle) {
     if (!p) throw new Error('El perfil ya no existe.');
     p.google = { name: c.name || '', email: c.email || '', picture: c.picture || '' };
     // permiso de solo lectura de YouTube (si se concedió): para leer tus suscripciones. Se queda en este PC.
-    if (t.refresh_token && String(t.scope || '').includes(YT_SCOPE)) p.google.yt = { refresh: t.refresh_token, access: t.access_token, exp: Date.now() + (t.expires_in || 3600) * 1000 };
+    if (t.refresh_token && String(t.scope || '').includes(YT_SCOPE)) p.google.yt = { enc: S.seal({ refresh: t.refresh_token, access: t.access_token }), exp: Date.now() + (t.expires_in || 3600) * 1000 };
     saveProfiles();
     l.status = 'done';
   } catch (e) { l.status = 'error'; l.error = e.message; }
@@ -670,14 +758,16 @@ const uploadsCache = new Map(), UPLOADS_TTL = 30 * 60 * 1000, gsubsCache = new M
 async function ytToken(p) {
   const y = p && p.google && p.google.yt;
   if (!y || !G.id) return null;
-  if (y.access && Date.now() < y.exp - 60000) return y.access;
-  const body = new URLSearchParams({ client_id: G.id, grant_type: 'refresh_token', refresh_token: y.refresh });
+  const v = S.unseal(y.enc);
+  if (!v) { delete p.google.yt; saveProfiles(); return null; }   // cifrado con otro secreto: hay que volver a dar permiso
+  if (v.access && Date.now() < y.exp - 60000) return v.access;
+  const body = new URLSearchParams({ client_id: G.id, grant_type: 'refresh_token', refresh_token: v.refresh });
   if (G.secret) body.set('client_secret', G.secret);
   const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10000) });
   const t = await r.json();
   if (!r.ok || !t.access_token) { if (t.error === 'invalid_grant') { delete p.google.yt; saveProfiles(); } throw new Error(t.error || 'Google no renovó el permiso'); }
-  y.access = t.access_token; y.exp = Date.now() + (t.expires_in || 3600) * 1000; saveProfiles();
-  return y.access;
+  y.enc = S.seal({ refresh: t.refresh_token || v.refresh, access: t.access_token }); y.exp = Date.now() + (t.expires_in || 3600) * 1000; saveProfiles();
+  return t.access_token;
 }
 const ytData = (path, token) => fetch('https://www.googleapis.com/youtube/v3/' + path, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(12000) })
   .then(async r => { const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || 'YouTube ' + r.status); return j; });
@@ -1224,6 +1314,10 @@ function start() {
     const srv = app.listen(PORT, HOST, () => {
       console.log('Tonea lista en http://localhost:' + PORT + (G.id ? ' (inicio de sesión con Google activo)' : ' (sin Google: define GOOGLE_CLIENT_ID para activarlo)'));
       if (EXPOSED) console.log('Accesible desde tu red local. Clave de acceso (para ?t=): ' + TOKEN);
+      if (TUNNEL) {
+        console.log('Abriendo el túnel de Cloudflare…');
+        tunnel.start({ port: PORT, binDir: BIN, pidFile: path.join(DATA, 'cloudflared.pid'), onUrl: u => console.log('Tonea por Internet (HTTPS): ' + u + '/?t=' + TOKEN) });
+      }
       console.log('yt-dlp ' + (YTDLP_VERSION || 'no instalado') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : ''));
       setTimeout(autoUpdateDaily, 3000).unref();
       if (synced.length) setTimeout(syncAll, 60000).unref();
@@ -1235,5 +1329,5 @@ function start() {
     srv.on('error', reject);
   });
 }
-module.exports = { start, PORT, TOKEN, lanAddresses };
+module.exports = { start, PORT, TOKEN, lanAddresses, tunnel };
 if (require.main === module) start();

@@ -84,14 +84,14 @@ function gateAll(d) {
   </main><footer class="g-note muted">Tus canciones nunca salen de este PC. Google solo se usa para el nombre y la foto del perfil y, si lo permites, para leer tus suscripciones de YouTube.</footer>`;
 }
 
-// PIN de 4 cifras con teclado en pantalla (y el del equipo)
+// PIN de 4 a 8 cifras con teclado en pantalla (y el del equipo)
 function gatePin() {
   const p = byId(gate.sel); if (!p) return gateAll(account.data);
-  const dots = [0, 1, 2, 3].map(i => `<i class="${i < gate.pin.length ? 'on' : ''}"></i>`).join('');
+  const len = p.pinLen || 4, dots = Array.from({ length: len }, (_, i) => i).map(i => `<i class="${i < gate.pin.length ? 'on' : ''}"></i>`).join('');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
   return gTop(`<button class="g-chip btn-like" data-g="back">← Volver</button>`) + `<main class="g-pin">
     ${pAvatar(p, 'lg')}<h1>Hola, ${esc(p.name)}</h1>
-    <p class="${gate.error ? 'g-err' : 'muted'}" role="status">${esc(gate.error || 'Escribe tu PIN de 4 cifras')}</p>
+    <p class="${gate.error ? 'g-err' : 'muted'}" role="status">${esc(gate.error || 'Escribe tu PIN de ' + len + ' cifras')}</p>
     <div class="g-dots" aria-hidden="true">${dots}</div>
     <div class="g-keys">${keys.map(k => k === '' ? '<span></span>' : `<button data-g="key" data-k="${k}" ${k === 'del' ? 'aria-label="Borrar"' : ''}>${k === 'del' ? '⌫' : k}</button>`).join('')}</div>
   </main>`;
@@ -110,8 +110,9 @@ function gateForm() {
     <form id="gForm" novalidate>
       <label class="g-field"><span>Nombre</span><input id="gName" maxlength="24" autocomplete="off" value="${esc(f.name)}" autofocus></label>
       <div class="g-field"><span>Color</span><div class="g-colors">${Object.keys(PCOLORS).map(c => `<button type="button" data-g="color" data-c="${c}" class="${f.color === c ? 'on' : ''}" style="background:${pGrad({ color: c })}" aria-label="Color ${c}" aria-pressed="${f.color === c}"></button>`).join('')}</div></div>
-      <label class="switch"><input type="checkbox" id="gPinOn" ${f.pinOn ? 'checked' : ''}><span>Proteger con un PIN de 4 cifras</span></label>
-      <label class="g-field" ${f.pinOn ? '' : 'hidden'}><span>${editing && f.hadPin ? 'PIN nuevo (déjalo vacío para no cambiarlo)' : 'PIN'}</span><input id="gPin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" value=""></label>
+      <label class="switch"><input type="checkbox" id="gPinOn" ${f.pinOn ? 'checked' : ''}><span>Proteger con un PIN (de 4 a 8 cifras)</span></label>
+      <label class="g-field" ${f.pinOn ? '' : 'hidden'}><span>${editing && f.hadPin ? 'PIN nuevo (déjalo vacío para no cambiarlo)' : 'PIN'}</span><input id="gPin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" value=""></label>
+      <p class="muted small g-hint" ${f.pinOn ? '' : 'hidden'}>Si vas a abrir Tonea por Internet, usa 6 cifras o más, y que no sea una fecha ni 123456.</p>
       ${!editing && !account.data.profiles.length ? `<p class="muted small">Las ${songsTxt(account.data.guestSongs)} que ya tienes pasan a este perfil.</p>` : ''}
       <p class="g-err" role="status">${esc(gate.error)}</p>
       <div class="g-row"><button class="btn primary" type="submit">${editing ? 'Guardar' : 'Crear perfil'}</button>
@@ -192,7 +193,7 @@ function editForm(p, pin) {
 async function submitForm() {
   const f = gate.form, name = $('#gName').value.trim(), pinOn = $('#gPinOn').checked, pin = $('#gPin').value.trim();
   if (!name) { gate.error = 'Escribe un nombre.'; return renderGate(); }
-  if (pinOn && !(f.hadPin && !pin) && !/^\d{4}$/.test(pin)) { gate.error = 'El PIN debe tener 4 cifras.'; f.name = name; f.pinOn = true; return renderGate(); }
+  if (pinOn && !(f.hadPin && !pin) && !/^\d{4,8}$/.test(pin)) { gate.error = 'El PIN debe tener de 4 a 8 cifras.'; f.name = name; f.pinOn = true; return renderGate(); }
   const body = { name, color: f.color };
   if (f.photo !== undefined) body.photo = f.photo;
   if (!pinOn) body.newPin = f.hadPin || !f.id ? null : undefined;
@@ -215,10 +216,11 @@ async function deleteProfile() {
 }
 function pinKey(k) {
   if (k === 'del') { gate.pin = gate.pin.slice(0, -1); gate.error = ''; return renderGate(); }
-  if (gate.pin.length >= 4) return;
+  const len = (byId(gate.sel) || {}).pinLen || 4;
+  if (gate.pin.length >= len) return;
   gate.pin += k; gate.error = '';
   renderGate();
-  if (gate.pin.length === 4) gate.pinFor(gate.pin);
+  if (gate.pin.length === len) gate.pinFor(gate.pin);
 }
 
 /* ---- cuenta (panel) ---- */

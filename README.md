@@ -67,11 +67,11 @@ En **Explorar** (o con *Abrir YouTube* en Inicio) los sitios se abren en el nave
 
 ## Perfiles y Google (opcional)
 
-Al abrir Tonea aparece **¿Quién escucha?**: cada perfil tiene su nombre, su color, un PIN opcional de 4 cifras y su propia biblioteca.
+Al abrir Tonea aparece **¿Quién escucha?**: cada perfil tiene su nombre, su color, un PIN opcional (de 4 a 8 cifras) y su propia biblioteca.
 - **Entrada rápida:** se abre directamente en el último perfil usado, con *Continuar como…* y la tarjeta **Seguir escuchando** (la última canción, por donde iba). Abajo están los demás perfiles con cuántas canciones tienen, *Todos los perfiles* e *Invitado*.
 - **Carpetas:** el primer perfil que creas se queda con la biblioteca que ya había (`downloads/`); los siguientes usan `downloads/u_<id>`. Con perfiles creados, el invitado usa `downloads/u_guest`. Al borrar un perfil, sus canciones se quedan en el disco.
 - **Foto:** al crear o editar un perfil, toca el avatar (o *Subir foto*) y elige una imagen. Se recorta en cuadrado al centro y se reduce a 256 px; se guarda en `data/avatars/`. Si no hay foto, se ve la de Google (si está vinculado) o la inicial con el color.
-- **PIN:** se guarda cifrado (scrypt) en `data/profiles.json`. Tras 5 intentos fallidos el perfil se bloquea 30 segundos. Editar o borrar un perfil con PIN pide el PIN.
+- **PIN:** de 4 a 8 cifras (6 o más si usas Tonea por Internet). Editar o borrar un perfil con PIN pide el PIN. Cómo se protege: ver **Seguridad de las cuentas**.
 - **Cambiar de perfil:** icono de cuenta (arriba a la derecha) → *Cambiar de perfil*.
 
 ### Vincular Google a un perfil
@@ -101,6 +101,7 @@ La app vive en esta misma carpeta (`Tonea`). No hay instalador: es la app de Ele
 | Con herramientas de desarrollo (consola, red, elementos) | `Iniciar Tonea.cmd debug` o `npm run app:debug` |
 | Con tamaño de teléfono (390×844) y herramientas | `Iniciar Tonea.cmd movil` o `npm run app:movil` |
 | Para usarla desde el teléfono (misma Wi-Fi) | doble clic en **Iniciar Tonea telefono.cmd**, o `npm run app:lan` |
+| Para usarla desde el teléfono también fuera de casa (HTTPS) | doble clic en **Iniciar Tonea internet.cmd**, o `npm run app:internet` |
 | Archivos de la interfaz (se ven al recargar con Ctrl+R) | `public/` (index.html, style.css, app.js) |
 | Servidor y descargas | `server.js`, carpeta `downloads/` |
 | Ventana principal de Electron | `main.js` |
@@ -120,7 +121,7 @@ Tonea ya se puede instalar en el teléfono como app (icono, pantalla completa, a
 1. En el PC: `$env:HOST="0.0.0.0"; npm start`. La consola muestra la **clave de acceso**; averigua también la IP del PC (`ipconfig`).
 2. En el móvil (misma Wi-Fi) abre `http://IP-DEL-PC:3000/?t=CLAVE` → menú del navegador → **Añadir a pantalla de inicio**. Para que Chrome ofrezca *Instalar app* de verdad hace falta HTTPS; en una red local solo se añade como acceso directo.
 
-**Tonea en el menú Compartir del teléfono:** cuando Tonea está instalada como app de verdad, aparece entre las opciones al pulsar *Compartir* en YouTube (o en cualquier app). Con un enlace, Tonea abre el video para verlo o descargarlo; con solo texto, lo busca. Android solo lo permite a las apps instaladas desde una dirección HTTPS (por ejemplo, con un túnel como Cloudflare Tunnel o Tailscale; protégelo, porque por un túnel no se pide la clave). Abriendo Tonea por http en la Wi-Fi no puede aparecer ahí. La app Expo Go tampoco, porque eso necesita una versión compilada de la app (APK).
+**Tonea en el menú Compartir del teléfono:** cuando Tonea está instalada como app de verdad, aparece entre las opciones al pulsar *Compartir* en YouTube (o en cualquier app). Con un enlace, Tonea abre el video para verlo o descargarlo; con solo texto, lo busca. Android solo lo permite a las apps instaladas desde una dirección HTTPS (con **Iniciar Tonea internet.cmd**, ver *Tonea por Internet*). Abriendo Tonea por http en la Wi-Fi no puede aparecer ahí. La app Expo Go tampoco, porque eso necesita una versión compilada de la app (APK).
 
 Cuidado de interfaz y accesibilidad incluidos: objetos táctiles de 48 px en pantallas táctiles, barra inferior con zona segura, foco visible de alto contraste, enlace «Saltar al contenido», foco al encabezado al cambiar de pantalla (lectores de pantalla), `aria-current` en la pestaña activa, reproductor operable con teclado (espacio, ←/→ ±5 s, M silenciar, F pantalla completa), barra de progreso con tiempo hablado, respeto a «reducir movimiento» y al modo de contraste forzado, y todo el texto escalable. En el móvil el reproductor oculta el volumen (se usan los botones del teléfono).
 
@@ -159,7 +160,30 @@ El código de las fuentes está en `shared/providers/` y lo comparten la app mó
 
 Doble clic en **Iniciar Tonea telefono.cmd** (o `$env:HOST="0.0.0.0"; npm start`) y abre `http://IP-DEL-PC:3000/?t=CLAVE` en la misma red Wi-Fi. La app de escritorio muestra ese enlace con su QR en *Cuenta → Usar desde el teléfono*.
 
-**Clave de acceso:** cuando `HOST` no es localhost, todo lo que llegue desde otro dispositivo exige una clave (`TONEA_TOKEN` en `.env`, o una generada y guardada en `data/token.txt`). La primera visita con `?t=CLAVE` guarda una cookie y ya no hace falta repetirla. Desde el propio PC no se pide. Si pones Tonea detrás de un proxy inverso o túnel, las peticiones llegan como locales y se saltan la clave: protégelo en el proxy. Sigue siendo HTTP sin cifrar: úsalo solo en redes de confianza. El navegador integrado no está disponible en el móvil.
+**Clave de acceso:** cuando `HOST` no es localhost, todo lo que llegue desde otro dispositivo exige una clave (`TONEA_TOKEN` en `.env`, o una generada y guardada en `data/token.txt`). La primera visita con `?t=CLAVE` guarda una cookie y ya no hace falta repetirla. Desde el propio PC no se pide. Lo que llega por un túnel o un proxy (aunque entre por 127.0.0.1) se reconoce por sus cabeceras y también pide la clave. En la Wi-Fi sigue siendo HTTP sin cifrar: úsalo solo en redes de confianza, o entra por el túnel HTTPS. El navegador integrado no está disponible en el móvil.
+
+## Tonea por Internet (HTTPS con Cloudflare)
+
+Doble clic en **Iniciar Tonea internet.cmd** (o `npm run app:internet`). Además de la Wi-Fi, Tonea abre un túnel de Cloudflare y te da una dirección `https://….trycloudflare.com`. En *Cuenta → Usar desde el teléfono* sale con su código QR (que ya lleva la clave de acceso).
+
+- Funciona fuera de casa y con datos móviles, todo cifrado (HTTPS). Tu PC no abre ningún puerto: `cloudflared` sale hacia Cloudflare y las visitas llegan por esa conexión.
+- Con HTTPS el teléfono puede **instalar Tonea como app** (menú del navegador → *Instalar app*) y entonces Tonea aparece al pulsar **Compartir** en YouTube.
+- La primera vez se descarga `cloudflared` en `bin/` (unos 55 MB). Si Tonea se cierra, el túnel se cierra con ella.
+- **Túnel rápido** (sin cuenta, el predeterminado): la dirección cambia cada vez que abres Tonea, así que la app instalada en el teléfono deja de valer y hay que abrir la nueva dirección.
+- **Dirección fija** (necesitas una cuenta gratuita de Cloudflare y un dominio propio): en Cloudflare *Zero Trust → Networks → Tunnels* crea un túnel, añade un *Public hostname* (p. ej. `tonea.tudominio.com`) que apunte a `http://localhost:3000` y copia su token. En `.env` pon `CLOUDFLARE_TUNNEL_TOKEN=…` y `TONEA_PUBLIC_URL=https://tonea.tudominio.com`.
+- Para que el túnel se abra siempre, también vale `TONEA_TUNNEL=1` en `.env`.
+
+## Seguridad de las cuentas
+
+Pensado para que, si alguien copia la carpeta `data/` (que está dentro de OneDrive) o intenta entrar por Internet, tus cuentas y tus datos no queden expuestos:
+
+- **Clave secreta del PC, fuera de la carpeta del proyecto:** `%LOCALAPPDATA%\Tonea\secret.key` (en Linux/macOS, `~/.config/tonea`). No se sincroniza con OneDrive ni se sube a GitHub. La clave de acceso para el teléfono también vive ahí (`token.txt`, antes en `data/`; se mueve sola).
+- **PIN:** se guarda con scrypt (lento a propósito) sobre el PIN mezclado con la clave secreta. Con solo `profiles.json` no se pueden adivinar los PIN probando: falta la clave secreta. Los PIN de antes siguen valiendo y se pasan al formato nuevo la próxima vez que se escriben.
+- **Intentos:** cada 5 PIN incorrectos el perfil se bloquea, y cada bloqueo dura el doble (30 s, 1 min, 2 min… hasta 1 hora). Además, 10 fallos en 15 minutos desde un mismo dispositivo lo bloquean 15 minutos, y 20 claves de acceso incorrectas también. Probar todos los PIN llevaría meses.
+- **Google:** los tokens de YouTube se guardan cifrados (AES-256-GCM). Las sesiones se guardan como huella, no como la cookie, así que copiar `sessions.json` no sirve para entrar.
+- **Navegador:** cookies `HttpOnly` (y `Secure` por HTTPS), cabeceras contra marcos y rastreo (`X-Frame-Options`, `Referrer-Policy`, `nosniff`, HSTS por HTTPS) y bloqueo de peticiones que no vengan de la propia Tonea (otra web no puede borrar archivos ni perfiles en tu nombre).
+- **Panel de seguridad** (*Cuenta → Usar desde el teléfono*, solo en el PC): intentos fallidos, bloqueos, dispositivos nuevos y entradas desde fuera, con su dirección IP; aviso de perfiles sin PIN; y dos botones de emergencia: **Cerrar las sesiones de otros dispositivos** y **Cambiar la clave de acceso** (los teléfonos tendrán que volver a escanear el código). El registro completo está en `data/security.log`.
+- **Si cambias de PC** copia también `%LOCALAPPDATA%\Tonea`: sin esa carpeta los PIN no se pueden comprobar desde fuera (desde el propio PC sí se puede entrar y volver a ponerlos) y hay que volver a dar el permiso de YouTube.
 
 ## Problemas frecuentes
 

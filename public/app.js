@@ -1133,13 +1133,66 @@ async function loadPhone() {
   let r;
   try { r = await api('/api/lan'); } catch { el.innerHTML = ''; return; }
   const head = '<h3>Usar desde el teléfono</h3>';
-  if (!r.exposed) {
-    el.innerHTML = head + '<p class="muted small">Para que tu teléfono descargue a través de este PC (misma Wi-Fi), abre Tonea con doble clic en <code>Iniciar Tonea telefono.cmd</code> (o <code>npm run app:lan</code>).</p>';
-    return;
+  const qr = (l, name) => `<figure class="qr"><div>${l.svg}</div><figcaption><code>${esc(l.url)}</code><span class="muted">${esc(name)}</span><button class="btn outline" data-copy="${esc(l.url)}">Copiar enlace</button></figcaption></figure>`;
+  let html = head;
+  // por Internet (túnel HTTPS de Cloudflare)
+  const n = r.internet;
+  if (n) {
+    html += '<h4 class="ph-sub">' + ic('globe') + 'Por Internet (HTTPS)</h4>';
+    if (n.url) html += '<p class="muted small">Funciona fuera de casa y con datos móviles. Ábrelo en el navegador del teléfono e instálalo (menú → <b>Instalar app</b>): así Tonea aparece al pulsar <b>Compartir</b> en YouTube.' +
+      (n.mode === 'rapido' ? ' Esta dirección cambia cada vez que se abre Tonea; para una fija, mira el README.' : '') + '</p>' + qr(n, n.mode === 'rapido' ? 'Túnel rápido de Cloudflare' : 'Túnel de Cloudflare');
+    else html += '<p class="muted small">' + (n.status === 'error' ? 'El túnel no se pudo abrir: ' + esc(n.error) + '. Se reintenta solo.' : 'Abriendo el túnel de Cloudflare…') + '</p>';
   }
-  el.innerHTML = head + '<p class="muted small">En la app Tonea del teléfono ve a <b>Ajustes → Conectar con Tonea del PC</b> y escanea el código. Si hay varios, el primero suele ser tu Wi-Fi.</p>' +
-    r.links.map(l => `<figure class="qr"><div>${l.svg}</div><figcaption><code>${esc(l.url)}</code><span class="muted">${esc(l.name)}</span><button class="btn outline" data-copy="${esc(l.url)}">Copiar enlace</button></figcaption></figure>`).join('');
+  if (r.exposed) {
+    html += (n ? '<h4 class="ph-sub">' + ic('home') + 'En la misma Wi-Fi</h4>' : '') + '<p class="muted small">En la app Tonea del teléfono ve a <b>Ajustes → Conectar con Tonea del PC</b> y escanea el código. Si hay varios, el primero suele ser tu Wi-Fi.</p>' + r.links.map(l => qr(l, l.name)).join('');
+  }
+  if (!r.exposed && !n) html += '<p class="muted small">En la misma Wi-Fi: abre Tonea con <code>Iniciar Tonea telefono.cmd</code>. Fuera de casa (HTTPS, también para instalarla como app): <code>Iniciar Tonea internet.cmd</code>.</p>';
+  el.innerHTML = html + '<div id="secBody" class="sec"></div>';
+  paintIcons(el);
+  if (n && !n.url && n.status !== 'off') { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => { if (!$('#sheetAccount').hidden) loadPhone(); }, 2500); }
+  loadSecurity();
 }
+let phoneTimer = 0;
+
+/* ============ seguridad (solo en el PC) ============ */
+// Lo que ha pasado con las cuentas (intentos fallidos, bloqueos, dispositivos nuevos), las sesiones abiertas fuera
+// del PC y dos botones de emergencia: cerrar esas sesiones y cambiar la clave de acceso.
+const SEC_EV = {
+  'pin-incorrecto': ['PIN incorrecto', 'bad'], 'bloqueo-perfil': ['Perfil bloqueado por intentos', 'bad'], 'bloqueo-dispositivo': ['Dispositivo bloqueado por intentos', 'bad'],
+  'clave-incorrecta': ['Clave de acceso incorrecta', 'bad'], 'bloqueo-clave': ['Dispositivo bloqueado (clave)', 'bad'], 'origen-bloqueado': ['Petición de otra web bloqueada', 'bad'],
+  'dispositivo-nuevo': ['Dispositivo nuevo con la clave', ''], 'entrada': ['Entrada en un perfil', ''], 'pin-cambiado': ['PIN cambiado', ''], 'perfil-borrado': ['Perfil borrado', ''],
+  'sesiones-cerradas': ['Sesiones cerradas', ''], 'clave-cambiada': ['Clave de acceso cambiada', '']
+};
+const VIA = { internet: 'por Internet', wifi: 'por Wi-Fi', pc: 'en el PC' };
+async function loadSecurity() {
+  const el = $('#secBody'); if (!el) return;
+  let r; try { r = await api('/api/security'); } catch { el.innerHTML = ''; return; }
+  const when = t => new Date(t).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+  const away = r.sessions.filter(x => x.via !== 'pc');
+  const bad = r.log.filter(e => (SEC_EV[e.ev] || [])[1] === 'bad' && Date.now() - new Date(e.t) < 7 * 864e5).length;
+  el.innerHTML = '<h3>' + ic('lock') + 'Seguridad</h3>' +
+    (r.noPin.length && (r.exposed || r.tunnel) ? '<p class="sec-warn small">' + ic('alert') + 'Sin PIN: <b>' + r.noPin.map(esc).join(', ') + '</b>. Cualquiera con la clave de acceso puede entrar en ' + (r.noPin.length > 1 ? 'esos perfiles' : 'ese perfil') + '. Ponle un PIN en «Editar perfil».</p>' : '') +
+    '<p class="muted small">' + (bad ? '<b class="sec-bad">' + bad + ' intento' + (bad > 1 ? 's' : '') + ' fallido' + (bad > 1 ? 's' : '') + '</b> en los últimos 7 días. ' : 'Ningún intento fallido en los últimos 7 días. ') +
+    away.length + (away.length === 1 ? ' sesión' : ' sesiones') + ' abierta' + (away.length === 1 ? '' : 's') + ' fuera del PC.</p>' +
+    (r.log.length ? '<details class="sec-log"><summary>Actividad reciente</summary><ul>' + r.log.slice(0, 15).map(e => {
+      const [txt, cls] = SEC_EV[e.ev] || [e.ev, ''];
+      return `<li class="${cls}"><b>${esc(txt)}${e.perfil ? ' · ' + esc(e.perfil) : ''}</b><small class="muted">${when(e.t)} · ${esc(VIA[e.via] || '')}${e.ip && e.via !== 'pc' ? ' · ' + esc(e.ip) : ''}</small></li>`;
+    }).join('') + '</ul></details>' : '') +
+    '<div class="sec-acts">' + (away.length ? '<button class="btn outline" data-sec="logout">Cerrar las sesiones de otros dispositivos</button>' : '') +
+    ((r.exposed || r.tunnel) && !r.fixedKey ? '<button class="btn outline danger" data-sec="newkey">Cambiar la clave de acceso</button>' : '') + '</div>';
+  paintIcons(el);
+}
+$('#phoneBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sec]'); if (!b) return;
+  if (b.dataset.sec === 'logout') {
+    if (!(await uiConfirm({ title: 'Cerrar las otras sesiones', text: 'Los teléfonos y otros dispositivos tendrán que volver a elegir perfil (y escribir su PIN). Este PC sigue como está.', ok: 'Cerrar sesiones', icon: 'lock' }))) return;
+    try { const r = await api('/api/security/logout-others', { method: 'POST' }); toast(r.closed + (r.closed === 1 ? ' sesión' : ' sesiones') + ' cerrada' + (r.closed === 1 ? '' : 's')); } catch (er) { toast(er.message); }
+  } else {
+    if (!(await uiConfirm({ title: 'Cambiar la clave de acceso', text: 'Úsalo si crees que alguien más tiene tu enlace o tu código QR. Todos los teléfonos dejarán de entrar hasta que vuelvan a escanear el código nuevo.', ok: 'Cambiar la clave', danger: true, icon: 'lock' }))) return;
+    try { await api('/api/security/new-key', { method: 'POST' }); toast('Clave cambiada: vuelve a escanear el código en tus teléfonos'); } catch (er) { toast(er.message); }
+  }
+  loadPhone();
+});
 $('#phoneBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-copy]'); if (!b) return;
   toast((await copyText(b.dataset.copy)) ? 'Enlace copiado' : 'No se pudo copiar');
