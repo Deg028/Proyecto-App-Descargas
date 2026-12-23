@@ -24,7 +24,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 - **Listas de reproducción:** pega el enlace de una lista (o de un video dentro de una lista) y aparece *Descargar los N de la lista* (máximo 200), con el formato y la calidad elegidos.
 - **Cookies (opcional), para sitios que exigen sesión como Instagram:** guarda un archivo `cookies.txt` (formato Netscape) en `data/`, o define `COOKIES_FROM_BROWSER=firefox` en `.env`. En Windows, las versiones recientes de Chrome cifran sus cookies de forma que yt-dlp no suele poder leerlas (Edge puede tener el mismo problema); con Firefox suele funcionar. Usa una cuenta secundaria: los sitios pueden bloquear cuentas por actividad automática.
 - **Mantener una lista descargada:** al descargar una lista, activa *Mantener la lista descargada*. Tonea la revisa al abrirse y cada 6 horas y baja solo lo nuevo, con las mismas opciones. Se gestionan en *Descargas → Listas que se mantienen descargadas* (se guardan en `data/synced.json`).
-- **Portada, datos y letra:** con *Portada y datos de la canción* el archivo lleva dentro título, artista, álbum y portada (cuadrada en la música); la portada también se guarda al lado como `.jpg`. Con *Guardar la letra*, se guarda un `.lrc` junto a la canción (sincronizada si la hay en [LRCLib](https://lrclib.net) o en los subtítulos que el autor subió al video; si no, la de YouTube Music sin tiempos). Muchos reproductores leen el `.lrc` solos. Al abrirse y cada 6 horas, Tonea vuelve a buscar la letra de las canciones que se quedaron sin ella o sin tiempos.
+- **Portada, datos y letra:** con *Portada y datos de la canción* el archivo lleva dentro título, artista, álbum y portada (cuadrada en la música); la portada también se guarda al lado como `.jpg`. Con *Guardar la letra*, se guarda un `.lrc` junto a la canción (sincronizada si la hay en [LRCLib](https://lrclib.net), en NetEase o en los subtítulos que el autor subió al video; si no, la de YouTube Music sin tiempos). Del título del video se prueban varias formas («Canción ／ Voz», «Artista - Canción», lo que va entre paréntesis…). La letra con tiempos se comprueba contra los subtítulos automáticos del propio video y, si está desplazada, se mueve entera; también se adelanta lo que SponsorBlock quitó del principio. Muchos reproductores leen el `.lrc` solos. Al abrirse y cada 6 horas, Tonea vuelve a buscar la letra de las canciones que se quedaron sin ella o sin tiempos.
 - **Nombre de los archivos:** «Canción - Autor» (por ejemplo `テトリス - Hiiragi Magnetite.mp3`), sin el id del video ni la calidad, sea video o audio y en cualquier formato. El autor es el primer artista o, si no hay, el canal (sin el «- Topic» de YouTube Music). *Guardar* usa ese mismo nombre, también con los archivos descargados antes que aún llevan el id.
 - **Original (sin recomprimir):** el audio del sitio tal cual (en YouTube, Opus o AAC). Es la mejor calidad posible; el MP3 siempre pierde algo al convertir.
 - **SponsorBlock:** quita de los videos de YouTube los patrocinios, la autopromoción y, en los videoclips, las partes sin música, según lo marcado por la comunidad de [SponsorBlock](https://sponsor.ajay.app).
@@ -33,6 +33,8 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 
 ## YouTube Music
 
+- **Tendencias para ti:** en Inicio, delante de las tendencias generales, va lo nuevo de los canales que te importan: tus suscripciones de YouTube si el perfil tiene Google vinculado con permiso de YouTube (en el orden de relevancia que da tu cuenta), los canales que sigues en Tonea (*Suscribirse* en un video) y los artistas con más canciones en tu biblioteca. La primera vez tarda unos segundos; después se guarda 30 minutos.
+- **Carátulas:** si la de YouTube no carga, se usa la miniatura del video, luego la carátula de iTunes con ese título y artista y, si no hay ninguna, un dibujo con los colores de la app (nunca un icono roto).
 - **Inicio → Música:** álbumes y sencillos nuevos, canciones en tendencia y videos musicales nuevos (país: `TONEA_COUNTRY` en `.env`, por defecto `CO`).
 - **Búsqueda:** las pestañas *Canciones*, *Álbumes* y *Artistas* buscan en YouTube Music. Cada canción tiene un botón para bajar su audio al momento; los álbumes se bajan completos desde su página, eligiendo el formato.
 - Usa la librería [youtubei.js](https://github.com/LuanRT/YouTube.js) (MIT), que habla con la misma API que music.youtube.com, sin cuenta.
@@ -40,7 +42,7 @@ npm start       # solo servidor: abre http://localhost:3000 en tu navegador
 ## Reproductor de la biblioteca
 
 Al reproducir algo de la **Biblioteca**, la lista visible queda como cola y aparece una barra abajo. Tócala para abrir *Reproduciendo*:
-- **Letra** sincronizada (se resalta la línea que suena; toca una línea para saltar a ella). Si la letra guardada no tiene tiempos, Tonea vuelve a buscar la sincronizada al abrirla. Las letras en japonés, coreano o chino llevan la **pronunciación** debajo (botón *Romaji* para mostrarla u ocultarla): romaji con [kuroshiro](https://github.com/hexenq/kuroshiro), coreano en Romanización Revisada y pinyin con [pinyin-pro](https://github.com/zh-lx/pinyin-pro). Se genera en el PC y alguna lectura poco común puede salir aproximada.
+- **Letra** sincronizada (se resalta la línea que suena; toca una línea para saltar a ella). Si la letra guardada no tiene tiempos, Tonea vuelve a buscar la sincronizada al abrirla. Si aun así va un poco adelantada o atrasada, los botones **−** y **+** la mueven medio segundo (el ajuste se guarda para esa canción), y **Buscar otra vez** la busca de nuevo en todas las fuentes. Las letras en japonés, coreano o chino llevan la **pronunciación** debajo (botón *Romaji* para mostrarla u ocultarla): romaji con [kuroshiro](https://github.com/hexenq/kuroshiro), coreano en Romanización Revisada y pinyin con [pinyin-pro](https://github.com/zh-lx/pinyin-pro). Se genera en el PC y alguna lectura poco común puede salir aproximada.
 - **Cola:** arrastra para reordenar (o Alt + ↑/↓), toca para saltar, quita canciones. Aleatorio y repetir (no / toda / una).
 - **Sonido:** velocidad con o sin cambio de tono, ecualizador de 10 bandas con preajustes, igualar el volumen entre canciones y temporizador para dormir (15 a 60 min o al terminar la canción).
 - Teclas multimedia y el panel multimedia de Windows funcionan aunque Tonea esté detrás. Espacio pausa; Mayús + ←/→ cambia de canción.
@@ -67,19 +69,20 @@ Al abrir Tonea aparece **¿Quién escucha?**: cada perfil tiene su nombre, su co
 
 ### Vincular Google a un perfil
 
-Solo pone tu nombre y tu foto en el perfil. Se hace con un código que escribes en google.com/device, así que funciona igual desde el PC y desde el teléfono. Necesitas crear credenciales (gratis):
+Pone tu nombre y tu foto en el perfil y, si aceptas el permiso de YouTube (solo lectura), Tonea lee tus suscripciones para tus **Tendencias para ti**. Se hace con un código que escribes en google.com/device, así que funciona igual desde el PC y desde el teléfono. Necesitas crear credenciales (gratis):
 
 1. Entra a <https://console.cloud.google.com/> y crea un proyecto.
-2. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**, añade tu correo como usuario de prueba.
-3. *Credenciales → Crear credenciales → ID de cliente de OAuth* → tipo **TV y dispositivos de entrada limitada**.
-4. Copia `.env.example` a `.env` y pega el **ID de cliente** y el **secreto**:
+2. *APIs y servicios → Biblioteca*: busca **YouTube Data API v3** y pulsa *Habilitar* (para leer tus suscripciones).
+3. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**, añade tu correo como usuario de prueba y, en *Permisos*, el de YouTube de solo lectura (`.../auth/youtube.readonly`).
+4. *Credenciales → Crear credenciales → ID de cliente de OAuth* → tipo **TV y dispositivos de entrada limitada**.
+5. Copia `.env.example` a `.env` y pega el **ID de cliente** y el **secreto**:
    ```
    GOOGLE_CLIENT_ID=...apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=...
    ```
-5. Reinicia Tonea, abre tu perfil y pulsa el icono de cuenta → *Vincular con Google*. Escribe el código que aparece en google.com/device.
+6. Reinicia Tonea, abre tu perfil y pulsa el icono de cuenta → *Vincular con Google*. Escribe el código que aparece en google.com/device.
 
-Tonea solo recibe tu nombre, correo y foto. Esa cuenta **no** da acceso a tus datos de YouTube.
+Tonea recibe tu nombre, correo y foto y, si lo aceptas, permiso de **solo lectura** de YouTube, que usa únicamente para leer tus suscripciones. No puede publicar, comentar ni cambiar nada en tu cuenta. El permiso se guarda en `data/profiles.json` (en este PC) y se borra al pulsar *Desvincular*. Si vinculaste Google antes de este cambio, pulsa *Dar permiso de YouTube* en el panel de la cuenta.
 
 ## Dónde está la app de escritorio y cómo depurarla
 
@@ -101,7 +104,7 @@ La app vive en esta misma carpeta (`Tonea`). No hay instalador: es la app de Ele
 
 Los dos temas comparten los mismos tokens: `--accent` (botones y elementos activos: amarillo en «Brasa», rojo Ancona en «Lino»), `--brand` (insignias rojas, como las vistas de cada video) y `--hl` (realces amarillos, como la barrita del menú).
 
-**Fotos de los canales:** cada canal o artista muestra su foto original. Si se conoce el enlace del canal, se toma de su página; si solo hay nombre (los artistas de la biblioteca), del canal de YouTube que se llama igual o, si no hay, del artista de YouTube Music. Solo vale un nombre que coincida: si no hay ninguno, se ven las iniciales. Las fotos se guardan 7 días en el navegador.
+**Fotos de los canales:** cada canal o artista muestra su foto original. Si se conoce el enlace del canal, se toma de su página; si solo hay nombre (los artistas de la biblioteca), del canal de YouTube que se llama igual (sin los canales automáticos «- Topic»), del artista de YouTube Music o, si YouTube rechaza esas búsquedas, del canal que encuentre yt-dlp. Los videos musicales de YouTube Music traen su artista y su canal. Solo vale un nombre que coincida: si no hay ninguno, se ven las iniciales. Las fotos se guardan 7 días en el navegador.
 
 ## Tonea en el móvil (PWA)
 

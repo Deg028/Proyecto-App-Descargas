@@ -36,8 +36,9 @@ function best(list, { title, artist, duration }) {
 function titleVariants(title) {
   const out = [], add = s => { s = String(s || '').replace(/^['"‘’“”「『]+|['"‘’“”」』]+$/g, '').replace(/\s+/g, ' ').trim(); if (s.length > 1 && !out.includes(s)) out.push(s); };
   const bare = title.replace(/【[^】]*】|〔[^〕]*〕|\[[^\]]*\]|\([^)]*\)|（[^）]*）/g, ' ').replace(/\s(ft|feat)\.?\s.*$/i, '').trim();
-  // "Artista - Canción", pero "Canción / Artista".
-  const dash = bare.split(/\s[-–—]\s/).map(s => s.trim()).filter(Boolean), slash = bare.split(/\s[|/⧸／]\s/).map(s => s.trim()).filter(Boolean);
+  // "Artista - Canción", pero "Canción / Artista". Las barras anchas (／ ⧸) separan aunque no lleven espacios:
+  // "イレギュラーマン／重音テトSV" es la canción y la voz.
+  const dash = bare.split(/\s[-–—]\s/).map(s => s.trim()).filter(Boolean), slash = bare.split(/\s[|/]\s|\s*[⧸／]\s*/).map(s => s.trim()).filter(Boolean);
   if (dash.length > 1) { add(dash[dash.length - 1]); add(dash[0]); } else if (slash.length > 1) { add(slash[0]); add(slash[slash.length - 1]); } else add(bare);
   for (const m of title.matchAll(/[(（]([^)）]+)[)）]/g)) if (!/(official|oficial|video|audio|lyric|ver\.|version|remaster|feat|ft\.|prod|cover|mv\b)/i.test(m[1])) add(m[1]);
   add(title);
@@ -59,11 +60,11 @@ async function netease({ names, artist, duration }) {
       if (tried.has(s)) continue;
       tried.add(s);
       const r = await ne('search/get?' + new URLSearchParams({ s, type: 1, limit: 10 }));
-      // Mismo título y misma duración (±3 s); sin duración, también el mismo artista.
+      // Mismo título y misma duración (±4 s: el audio pudo perder la intro con SponsorBlock); sin duración, también el mismo artista.
       const hit = (r && r.result && r.result.songs || []).find(x => {
         const a = norm(x.name), b = norm(n), same = a && b && (a === b || (Math.min(a.length, b.length) > 3 && (a.includes(b) || b.includes(a))));
         const byArtist = (x.artists || []).some(y => { const c = norm(y.name), d = norm(artist); return c && d && (c.includes(d) || d.includes(c)); });
-        return same && (duration ? Math.abs(x.duration / 1000 - duration) <= 3 : byArtist);
+        return same && (duration ? Math.abs(x.duration / 1000 - duration) <= 4 : byArtist);
       });
       if (!hit) continue;
       const l = await ne('song/lyric?' + new URLSearchParams({ id: hit.id, lv: 1 }));

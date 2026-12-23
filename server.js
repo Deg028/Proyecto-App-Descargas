@@ -140,7 +140,7 @@ const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
 const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
 const publicProfile = p => ({
-  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, picture: pictureOf(p),
+  id: p.id, name: p.name, color: p.color, locked: !!p.pin, google: !!p.google, youtube: !!(p.google && p.google.yt), picture: pictureOf(p),
   songs: songsIn(profileDir(p)), last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file)) ? p.last : null
 });
 function startSession(res, p) {
@@ -247,14 +247,16 @@ app.post('/api/profiles/me/last', (req, res) => {
 });
 
 // Vincular Google a un perfil con un código (google.com/device): funciona también desde el teléfono, sin redirecciones.
-const links = new Map();   // handle -> { profile, device, interval, expires, status, error }
+const links = new Map();
+const YT_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';   // handle -> { profile, device, interval, expires, status, error }
 app.post('/api/profiles/me/google', async (req, res) => {
   const u = getUser(req);
   if (!u || !u.profile) return res.status(401).json({ error: 'Abre primero tu perfil.' });
   if (!G.id) return res.status(503).json({ error: 'Falta configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET (mira el README).' });
   try {
     const r = await fetch('https://oauth2.googleapis.com/device/code', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: G.id, scope: 'openid email profile' }) });
+      // youtube.readonly: solo lectura de tus suscripciones, para «Tendencias para ti»
+      body: new URLSearchParams({ client_id: G.id, scope: 'openid email profile ' + YT_SCOPE }) });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error_description || d.error || 'Google no dio un código.');
     const handle = b64u(crypto.randomBytes(12));
@@ -282,6 +284,8 @@ async function pollGoogle(handle) {
     const p = profileById(l.profile);
     if (!p) throw new Error('El perfil ya no existe.');
     p.google = { name: c.name || '', email: c.email || '', picture: c.picture || '' };
+    // permiso de solo lectura de YouTube (si se concedió): para leer tus suscripciones. Se queda en este PC.
+    if (t.refresh_token && String(t.scope || '').includes(YT_SCOPE)) p.google.yt = { refresh: t.refresh_token, access: t.access_token, exp: Date.now() + (t.expires_in || 3600) * 1000 };
     saveProfiles();
     l.status = 'done';
   } catch (e) { l.status = 'error'; l.error = e.message; }
@@ -603,13 +607,15 @@ app.get('/api/avatar', async (req, res) => {
 // 3) si YouTube rechaza esas búsquedas, el canal que encuentre yt-dlp. Solo vale un nombre que coincida: mejor las
 // iniciales que la foto de otro. Si alguna búsqueda falló y no se encontró nada, se responde «retry» y no se guarda.
 const photoCache = new Map();
-const plainName = s => String(s || '').toLowerCase().replace(/\s*-\s*topic$/, '').normalize('NFKC').replace(/[\s\p{P}]+/gu, '');
+const TOPIC = /\s*-\s*(topic|tema|tópico|thema|sujet|argomento|テーマ)$/i;
+const plainName = s => String(s || '').toLowerCase().replace(TOPIC, '').normalize('NFKC').replace(/[\s\p{P}]+/gu, '');
 const pickByName = (list, key, field = 'thumbnail') => list.filter(a => a[field]).find(a => plainName(a.name) === key) ||
   (key.length >= 4 ? list.filter(a => a[field]).find(a => { const k = plainName(a.name); return k.length >= 4 && (k.startsWith(key) || key.startsWith(k)); }) : null);
 async function photoByName(name, key) {
   let failed = false;
   const tryIt = p => p.catch(() => { failed = true; return []; });
-  let best = pickByName(await tryIt(ytm.channels(name)), key);
+  const chans = await tryIt(ytm.channels(name));
+  let best = pickByName(chans.filter(c => !TOPIC.test(c.name || '')), key) || pickByName(chans, key);
   if (best) return { avatar: best.thumbnail.replace(/=s\d+-/, '=s176-') };
   best = pickByName(await tryIt(ytm.search(name, 'artist')), key);
   if (best) return { avatar: best.thumbnail.replace(/=w\d+-h\d+/, '=w176-h176') };
@@ -631,6 +637,142 @@ app.get('/api/channel-photo', async (req, res) => {
     if (photoCache.size > 500) photoCache.delete(photoCache.keys().next().value);
   }
   res.json(r);
+});
+
+// ---------- «Tendencias para ti» ----------
+// Lo nuevo de los canales que te importan, de más a menos fuerte: tus suscripciones de YouTube si el perfil tiene
+// Google vinculado (en el orden de relevancia que da el propio YouTube), los canales que sigues en Tonea y los
+// artistas de tu biblioteca. De cada canal, sus últimos videos (con la API de YouTube si hay permiso; si no, yt-dlp).
+const uploadsCache = new Map(), UPLOADS_TTL = 30 * 60 * 1000, gsubsCache = new Map(), chanByName = new Map();
+// token de YouTube del perfil (se renueva solo); null si no hay permiso
+async function ytToken(p) {
+  const y = p && p.google && p.google.yt;
+  if (!y || !G.id) return null;
+  if (y.access && Date.now() < y.exp - 60000) return y.access;
+  const body = new URLSearchParams({ client_id: G.id, grant_type: 'refresh_token', refresh_token: y.refresh });
+  if (G.secret) body.set('client_secret', G.secret);
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10000) });
+  const t = await r.json();
+  if (!r.ok || !t.access_token) { if (t.error === 'invalid_grant') { delete p.google.yt; saveProfiles(); } throw new Error(t.error || 'Google no renovó el permiso'); }
+  y.access = t.access_token; y.exp = Date.now() + (t.expires_in || 3600) * 1000; saveProfiles();
+  return y.access;
+}
+const ytData = (path, token) => fetch('https://www.googleapis.com/youtube/v3/' + path, { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(12000) })
+  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || 'YouTube ' + r.status); return j; });
+// tus suscripciones, ordenadas por relevancia (el orden del algoritmo de YouTube); una hora en caché
+async function googleSubs(p) {
+  const hit = gsubsCache.get(p.id);
+  if (hit && Date.now() - hit.at < 3600000) return hit.list;
+  const token = await ytToken(p); if (!token) return [];
+  const j = await ytData('subscriptions?part=snippet&mine=true&maxResults=50&order=relevance', token);
+  const list = (j.items || []).map(i => ({ name: i.snippet.title, url: 'https://www.youtube.com/channel/' + i.snippet.resourceId.channelId, id: i.snippet.resourceId.channelId }));
+  gsubsCache.set(p.id, { at: Date.now(), list });
+  return list;
+}
+// El canal de YouTube de un artista de la biblioteca (por su nombre exacto, sin los canales automáticos «- Topic»,
+// que no tienen videos propios). Si la búsqueda de canales no lo encuentra (el canal puede llamarse en otro alfabeto,
+// p. ej. «柊マグネタイト»), se mira a quién pertenecen los videos que encuentra yt-dlp con ese nombre.
+async function channelUrlByName(name) {
+  const key = plainName(name);
+  if (chanByName.has(key)) return chanByName.get(key);
+  let failed = false;
+  const own = list => list.filter(c => c.url && !TOPIC.test(c.name || ''));
+  let c = pickByName(own(await ytm.channels(name).catch(() => { failed = true; return []; })), key, 'url');
+  if (!c) {
+    const d = await runJson(['--flat-playlist', '-J', '--no-warnings', 'ytsearch6:' + name]).then(x => x.entries || []).catch(() => { failed = true; return []; });
+    c = pickByName(own(d.filter(Boolean).map(e => e.ie_key === 'YoutubeTab' ? { name: e.title || e.channel, url: e.channel_url || e.url } : { name: e.channel || e.uploader, url: e.channel_url })).filter(x => CHANNEL_URL.test(x.url || '')), key, 'url');
+  }
+  const url = c ? c.url : '';
+  if (c || !failed) { chanByName.set(key, url); if (chanByName.size > 300) chanByName.delete(chanByName.keys().next().value); }
+  return url;
+}
+const isoToSecs = d => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || ''); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; };
+// últimos videos de un canal (30 min en caché)
+async function channelUploads(ch, token) {
+  const hit = uploadsCache.get(ch.url);
+  if (hit && Date.now() - hit.at < (hit.list.length ? UPLOADS_TTL : 10 * 60000)) return hit.list;
+  return channelUploadsFresh(ch, token).catch(e => { uploadsCache.set(ch.url, { at: Date.now(), list: [] }); throw e; });
+}
+async function channelUploadsFresh(ch, token) {
+  let list = [];
+  const id = (/\/channel\/(UC[\w-]+)/.exec(ch.url) || [])[1];
+  if (token && id) {   // con permiso de YouTube: la lista de subidas del canal (rápido y barato)
+    const pl = await ytData('playlistItems?part=snippet,contentDetails&maxResults=6&playlistId=UU' + id.slice(2), token);
+    const ids = (pl.items || []).map(i => i.contentDetails.videoId);
+    const v = ids.length ? await ytData('videos?part=contentDetails,statistics&id=' + ids.join(','), token) : { items: [] };
+    const extra = Object.fromEntries((v.items || []).map(i => [i.id, i]));
+    list = (pl.items || []).map(i => ({
+      id: i.contentDetails.videoId, title: i.snippet.title, channel: i.snippet.channelTitle || ch.name, channelUrl: ch.url,
+      duration: isoToSecs(extra[i.contentDetails.videoId]?.contentDetails?.duration), views: +(extra[i.contentDetails.videoId]?.statistics?.viewCount || 0),
+      at: Date.parse(i.contentDetails.videoPublishedAt || i.snippet.publishedAt) || 0,
+      thumbnail: 'https://i.ytimg.com/vi/' + i.contentDetails.videoId + '/mqdefault.jpg', url: 'https://www.youtube.com/watch?v=' + i.contentDetails.videoId
+    }));
+  } else {
+    const d = await runJson(['--flat-playlist', '-J', '--no-warnings', '--playlist-end', '6', ch.url.replace(/\/$/, '') + '/videos'], 45000);
+    list = (d.entries || []).filter(e => e && e.id && e.live_status !== 'is_upcoming').map(e => ({
+      id: e.id, title: e.title, channel: d.channel || d.uploader || ch.name, channelUrl: ch.url, duration: e.duration || 0, views: e.view_count || 0, at: (e.timestamp || 0) * 1000,
+      thumbnail: 'https://i.ytimg.com/vi/' + e.id + '/mqdefault.jpg', url: 'https://www.youtube.com/watch?v=' + e.id
+    }));
+  }
+  uploadsCache.set(ch.url, { at: Date.now(), list });
+  if (uploadsCache.size > 200) uploadsCache.delete(uploadsCache.keys().next().value);
+  return list;
+}
+// Recorre la lista con como mucho n tareas a la vez.
+async function eachLimit(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]).catch(() => null); } }));
+  return out;
+}
+// body: { subs: [{ name, url }], artists: [nombres] } (los canales que sigues en Tonea y los artistas de tu biblioteca)
+app.post('/api/foryou', async (req, res) => {
+  const u = getUser(req), p = u && profileById(u.id), b = req.body || {};
+  let source = 'tonea', channels = [], token = null;
+  if (p && p.google && p.google.yt) {
+    try { token = await ytToken(p); channels = await googleSubs(p); if (channels.length) source = 'google'; } catch (e) { console.warn('YouTube (suscripciones):', e.message); }
+  }
+  const seen = new Set(channels.map(c => c.url));
+  const add = c => { if (c && c.url && CHANNEL_URL.test(c.url) && !seen.has(c.url)) { seen.add(c.url); channels.push(c); } };
+  for (const s of (Array.isArray(b.subs) ? b.subs : []).slice(0, 30)) add({ name: String(s.name || '').slice(0, 80), url: String(s.url || '') });
+  // artistas de la biblioteca: los primeros que tengan canal propio
+  const artists = (Array.isArray(b.artists) ? b.artists : []).map(a => String(a || '').trim().slice(0, 80)).filter(Boolean).slice(0, 8);
+  if (channels.length < 12) for (const [i, url] of (await eachLimit(artists, 3, channelUrlByName)).entries()) add(url && { name: artists[i], url });
+  channels = channels.slice(0, 12);
+  if (!channels.length) return res.json({ results: [], source: 'none', channels: 0 });
+  const per = await eachLimit(channels, 4, c => channelUploads(c, token));
+  // Se intercalan: lo más nuevo de cada canal primero, en el orden de las fuentes (las suscripciones más relevantes antes).
+  const results = [], ids = new Set();
+  for (let k = 0; k < 6; k++) for (const list of per) { const v = list && list[k]; if (v && !ids.has(v.id)) { ids.add(v.id); results.push(v); } }
+  res.json({ results: results.slice(0, 36), source, channels: per.filter(l => l && l.length).length });
+});
+
+// Carátula de respaldo: la de iTunes (gratis, sin clave) para esa canción o álbum, cuando la de YouTube no carga.
+// Solo vale si el título coincide y, si se sabe, el artista. Se guarda un día (los fallos de red no se guardan).
+const coverCache = new Map();
+const bareTitle = s => String(s || '').replace(/【[^】]*】|\[[^\]]*\]|\([^)]*\)|（[^）]*）/g, ' ').replace(/\s(ft|feat)\.?\s.*$/i, '').split(/\s[-–—|]\s|\s*[／⧸]\s*/)[0].trim();
+app.get('/api/cover', async (req, res) => {
+  const type = req.query.type === 'album' ? 'album' : 'song';
+  const title = bareTitle(String(req.query.title || '').slice(0, 160)), artist = String(req.query.artist || '').replace(/\s*-\s*topic$/i, '').trim().slice(0, 80);
+  if (!title) return res.status(400).json({ error: 'Falta el título.' });
+  const key = type + ':' + plainName(title) + ':' + plainName(artist), hit = coverCache.get(key);
+  if (hit && Date.now() - hit.at < AVATAR_TTL) return res.json({ cover: hit.cover });
+  const t = plainName(title), a = plainName(artist);
+  const okTitle = n => { const k = plainName(n); return k && (k === t || (Math.min(k.length, t.length) >= 3 && (k.startsWith(t) || t.startsWith(k)))); };
+  const okArtist = n => !a || (k => k && (k.includes(a) || a.includes(k)))(plainName(n));
+  // tiendas: la japonesa primero si el título está en japonés, coreano o chino
+  const stores = /[぀-ヿ㐀-鿿가-힯]/.test(title) ? ['JP', 'US'] : [process.env.TONEA_COUNTRY || 'CO', 'US'];
+  try {
+    let cover = '';
+    for (const country of stores) {
+      const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: (title + ' ' + artist).trim(), media: 'music', entity: type, limit: '15', country }), { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error('iTunes ' + r.status);
+      const hitItem = ((await r.json()).results || []).find(x => okTitle(type === 'album' ? x.collectionName : x.trackName) && okArtist(x.artistName) && x.artworkUrl100);
+      if (hitItem) { cover = hitItem.artworkUrl100.replace(/\/\d+x\d+bb\./, '/600x600bb.'); break; }
+    }
+    coverCache.set(key, { at: Date.now(), cover });
+    if (coverCache.size > 500) coverCache.delete(coverCache.keys().next().value);
+    res.json({ cover });
+  } catch { res.json({ cover: '', retry: true }); }
 });
 
 // ---------- YouTube Music y letras ----------
@@ -661,21 +803,41 @@ async function withRoman(l) {
 app.get('/api/lyrics', async (req, res) => {
   const f = req.query.file ? safeName(req, req.query.file) : null;
   if (f) {
+    // offset: el ajuste fino que el usuario hizo a mano en esta canción (segundos; positivo = la letra va más tarde)
+    const send = async l => res.json({ ...(await withRoman(l)), offset: +readMeta(f.full).lyricsOffset || 0 });
     const lrc = sidecar(f.full, '.lrc');
-    if (fs.existsSync(lrc)) {
-      const t = fs.readFileSync(lrc, 'utf8'), synced = /^\[\d+:\d/m.test(t);
-      if (synced || relooked.has(f.full)) return res.json(await withRoman(synced ? { synced: t, plain: '', source: 'archivo' } : { synced: '', plain: t, source: 'archivo' }));
+    const had = fs.existsSync(lrc) ? fs.readFileSync(lrc, 'utf8') : '', hadSynced = /^\[\d+:\d/m.test(had);
+    const stored = had ? (hadSynced ? { synced: had, plain: '', source: 'archivo' } : { synced: '', plain: had, source: 'archivo' }) : null;
+    // «Buscar otra vez» (refresh=1): se busca de nuevo aunque ya haya letra; si sale algo, sustituye a la guardada
+    // y el ajuste a mano se pone a cero (era para la letra anterior).
+    if (req.query.refresh) {
       relooked.add(f.full);
       const l = await findLyrics(readMeta(f.full)).catch(() => null);
-      if (l && l.synced) { saveLyrics(f.full, l); return res.json(await withRoman(l)); }
-      return res.json(await withRoman({ synced: '', plain: t, source: 'archivo' }));
+      if (l && (l.synced || (l.plain && !hadSynced))) { saveLyrics(f.full, l); setLyricsOffset(f.full, 0); return send(l); }
+      return send(stored);
     }
+    if (stored && (hadSynced || relooked.has(f.full))) return send(stored);
+    relooked.add(f.full);
     const l = await findLyrics(readMeta(f.full)).catch(() => null);
-    if (l) saveLyrics(f.full, l);
-    return res.json(await withRoman(l));
+    if (l && (l.synced || !stored)) { saveLyrics(f.full, l); return send(l); }
+    return send(stored);
   }
   const l = await findLyrics({ artist: String(req.query.artist || ''), title: String(req.query.title || ''), duration: Number(req.query.duration) || 0, videoId: String(req.query.id || '') }).catch(() => null);
   res.json(await withRoman(l));
+});
+
+// Ajuste fino de la letra de un archivo (se guarda en su ficha .json y vale para siempre en esa canción).
+function setLyricsOffset(full, offset) {
+  const file = sidecar(full, '.json'), m = readMeta(full);
+  if (offset) m.lyricsOffset = Math.round(offset * 100) / 100; else delete m.lyricsOffset;
+  try { fs.writeFileSync(file, JSON.stringify(m)); } catch { /* sin disco */ }
+}
+app.post('/api/lyrics/offset', (req, res) => {
+  const b = req.body || {}, f = safeName(req, b.file), offset = Number(b.offset);
+  if (!f) return res.status(404).json({ error: 'Archivo no encontrado.' });
+  if (!Number.isFinite(offset) || Math.abs(offset) > 30) return res.status(400).json({ error: 'Ajuste no válido.' });
+  setLyricsOffset(f.full, offset);
+  res.json({ ok: true, offset });
 });
 
 // ---------- descargas ----------

@@ -165,7 +165,7 @@ function cards(name, items) {
   return items.map((r, i) => `
     <article class="vcard">
       <button class="vthumb" data-watch="${name}:${i}" aria-label="Ver ${esc(r.title)}">
-        ${r.thumbnail ? `<img src="${esc(r.thumbnail)}" alt="" loading="lazy">` : ic('video')}
+        ${coverImg(r.thumbnail, { vid: r.id && ytId(r.url) ? r.id : ytId(r.url) })}
         ${r.views ? `<span class="vviews">${ic('eye')}${fmtCount(r.views)}</span>` : ''}${r.duration ? `<span class="vdur">${fmtDur(r.duration)}</span>` : ''}
       </button>
       <div class="vinfo">
@@ -177,6 +177,33 @@ function cards(name, items) {
       </div>
     </article>`).join('');
 }
+
+/* ============ carátulas con respaldo ============ */
+// Si la carátula original no carga (YouTube a veces la niega si se piden muchas seguidas, o ya no existe), se prueba
+// la miniatura del video, después la carátula de iTunes con ese título y artista y, si nada, un dibujo de la paleta.
+// o: { vid: id del video, title, artist, type: 'song' | 'album' }
+function coverImg(src, o = {}) {
+  const q = o.title ? new URLSearchParams({ title: o.title, artist: o.artist || '', type: o.type || 'song' }).toString() : '';
+  return `<img src="${esc(src || 'data:,')}" alt="" loading="lazy" referrerpolicy="no-referrer" data-cover="1"${o.vid ? ` data-vid="${esc(o.vid)}"` : ''}${q ? ` data-q="${esc(q)}"` : ''}>`;
+}
+const coverWait = new Map();
+const findCover = q => {
+  if (!coverWait.has(q)) coverWait.set(q, api('/api/cover?' + q).then(r => r.cover || '').catch(() => { coverWait.delete(q); return ''; }));
+  return coverWait.get(q);
+};
+function noArt(img) { const box = img.parentElement; img.remove(); if (box) box.classList.add('noart'); }
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.cover) return;
+  const tried = img.dataset.tried || '', yt = img.dataset.vid && 'https://i.ytimg.com/vi/' + img.dataset.vid + '/hqdefault.jpg';
+  if (yt && !tried.includes('v') && img.src !== yt) { img.dataset.tried = tried + 'v'; img.src = yt; return; }
+  if (img.dataset.q && !tried.includes('i')) {
+    img.dataset.tried = tried + 'vi';
+    findCover(img.dataset.q).then(src => { if (!img.isConnected) return; if (src && img.src !== src) img.src = src; else noArt(img); });
+    return;
+  }
+  noArt(img);
+}, true);
 
 /* ============ fotos de los canales y artistas ============ */
 // Cada canal muestra su foto original: la del enlace del canal (si se conoce) o, por su nombre, la del canal o artista que se llama igual.
@@ -262,12 +289,34 @@ function markFeed(key, title, sub) {
 }
 async function loadFeed(key, q, title, sub) {
   markFeed(key, title, sub); $('#feed').innerHTML = loading;
+  // En Tendencias se pide a la vez lo nuevo de tus canales («para ti») y se pone delante de lo general.
+  const mine = key === 'trend' ? loadForYou() : null;
+  let general = [];
   try {
-    const { results } = await api('/api/search?q=' + encodeURIComponent(q));
+    general = (await api('/api/search?q=' + encodeURIComponent(q))).results;
     if (feedKey !== key) return;
-    $('#feed').innerHTML = results.length ? cards('feed', results) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
+    $('#feed').innerHTML = general.length ? cards('feed', general) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
     paintIcons($('#feed'));
   } catch (e) { if (feedKey !== key) return; $('#feed').innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
+  const fy = mine && await mine;
+  if (!fy || !fy.results.length || feedKey !== key) return;
+  const ids = new Set(fy.results.map(r => r.id));
+  $('#feedError').hidden = true;
+  $('#feedTitle').textContent = 'Tendencias para ti';
+  $('#feedSub').textContent = fy.source === 'google' ? 'Lo nuevo de tus suscripciones de YouTube, en el orden de tu cuenta' : 'Lo nuevo de los canales que sigues y de los artistas de tu biblioteca';
+  $('#feed').innerHTML = cards('feed', [...fy.results, ...general.filter(r => !ids.has(r.id))]);
+  paintIcons($('#feed'));
+}
+// Fuentes de «para ti»: los canales que sigues en Tonea, los artistas con más canciones en tu biblioteca y (en el
+// servidor) tus suscripciones de YouTube si el perfil tiene Google vinculado con permiso.
+async function loadForYou() {
+  if (!state.files.length) await loadFiles();   // al arrancar, la biblioteca puede no haber llegado todavía
+  const subs = getSubs().filter(s => s.url).map(s => ({ name: s.name, url: s.url }));
+  const count = {};
+  for (const f of state.files) if (f.kind === 'audio') for (const a of String(f.artist || '').split(/\s*,\s*/)) { const n = a.replace(/\s*-\s*topic$/i, '').trim(); if (n) count[n] = (count[n] || 0) + 1; }
+  const artists = Object.entries(count).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 8);
+  if (!subs.length && !artists.length && !(account.user && account.user.youtube)) return null;
+  try { return await api('/api/foryou', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subs, artists }) }); } catch { return null; }
 }
 function renderCats() {
   $('#cats').innerHTML = CATS.map(c => `<button class="chip-btn cat" data-feed="${c.id}" aria-pressed="false">${ic(c.icon)}<span>${c.name}</span></button>`).join('');
@@ -308,9 +357,9 @@ async function loadSongCards() {
     lists.homeSongs = s;
     $('#songCards').innerHTML = s.map((x, i) => `
       <article class="scard">
-        <button class="scover" data-song="homeSongs:${i}" aria-label="Ver ${esc(x.title)}">${x.thumbnail ? `<img src="${esc(bigArt(x.thumbnail))}" alt="" loading="lazy">` : ''}</button>
+        <button class="scover" data-song="homeSongs:${i}" aria-label="Ver ${esc(x.title)}">${coverImg(bigArt(x.thumbnail), { vid: x.id, title: x.title, artist: (x.artists || [])[0] })}</button>
         <button class="vdl" data-qdl="homeSongs:${i}" aria-label="Descargar el audio de ${esc(x.title)}" title="Descargar el audio">${ic('download')}</button>
-        <div class="vinfo">${chanAv((x.artists || [])[0] || '')}<span class="stxt"><b>${esc(x.title)}</b><small>${esc(artistsOf(x))}</small></span></div>
+        <div class="vinfo">${chanAv((x.artists || [])[0] || '', x.channelUrl)}<span class="stxt"><b>${esc(x.title)}</b><small>${esc(artistsOf(x))}</small></span></div>
       </article>`).join('');
     paintIcons($('#songCards'));
     $('#songsBox').hidden = !s.length || feedKey === 'music';
@@ -325,7 +374,7 @@ function songRows(name, items, numbered) {
   return items.map((s, i) => `
     <div class="track">
       <button class="tr-main" data-song="${name}:${i}" aria-label="Ver ${esc(s.title)}">
-        ${numbered ? `<span class="tr-n">${i + 1}</span>` : `<span class="tr-cover">${s.thumbnail ? `<img src="${esc(s.thumbnail)}" alt="" loading="lazy">` : ic('music')}</span>`}
+        ${numbered ? `<span class="tr-n">${i + 1}</span>` : `<span class="tr-cover">${coverImg(s.thumbnail, { vid: s.id, title: s.title, artist: (s.artists || [])[0] })}</span>`}
         <span class="txt"><span class="t">${esc(s.title)}</span><span class="m">${esc([artistsOf(s), !numbered && s.album ? s.album.name : ''].filter(Boolean).join(' · '))}</span></span>
         <span class="tr-dur">${fmtDur(s.duration)}</span>
       </button>
@@ -333,12 +382,12 @@ function songRows(name, items, numbered) {
     </div>`).join('');
 }
 const albumCards = (name, items) => { lists[name] = items; return items.map((a, i) => `
-  <button class="acard" data-album="${name}:${i}"><span class="acover">${a.thumbnail ? `<img src="${esc(a.thumbnail)}" alt="" loading="lazy">` : ic('disc')}</span>
+  <button class="acard" data-album="${name}:${i}"><span class="acover">${coverImg(a.thumbnail, { title: a.title, artist: a.artist, type: 'album' })}</span>
     <span class="t">${esc(a.title)}</span><span class="m">${esc([a.artist, a.year].filter(Boolean).join(' · '))}</span></button>`).join(''); };
 const artistCards = (name, items) => { lists[name] = items; return items.map((a, i) => `
   <button class="acard artist" data-artist="${name}:${i}"><span class="acover">${a.thumbnail ? `<img src="${esc(a.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ic('user')}</span>
     <span class="t">${esc(a.name)}</span>${a.subscribers ? `<span class="m">${esc(a.subscribers)}</span>` : ''}</button>`).join(''); };
-const songToWatch = s => ({ url: s.url, id: s.id, title: s.title, channel: artistsOf(s), thumbnail: s.thumbnail, duration: s.duration });
+const songToWatch = s => ({ url: s.url, id: s.id, title: s.title, channel: artistsOf(s), channelUrl: s.channelUrl || '', thumbnail: s.thumbnail, duration: s.duration });
 
 async function loadMusicHome() {
   markFeed('music', 'Novedades de YouTube Music');
@@ -520,7 +569,7 @@ async function loadRelated(r) {
     if (wCur !== r && wCur && wCur.url !== r.url) return;
     lists.related = results.filter(x => x.url !== r.url && x.id !== ytId(r.url));
     box.innerHTML = lists.related.map((x, i) => `
-      <button class="rel-item" data-watch="related:${i}"><span class="rel-thumb"><img src="${esc(x.thumbnail)}" alt="" loading="lazy">${x.duration ? `<span class="vdur">${fmtDur(x.duration)}</span>` : ''}</span>
+      <button class="rel-item" data-watch="related:${i}"><span class="rel-thumb">${coverImg(x.thumbnail, { vid: x.id || ytId(x.url) })}${x.duration ? `<span class="vdur">${fmtDur(x.duration)}</span>` : ''}</span>
         <span class="txt"><span class="t">${esc(x.title)}</span><span class="m">${esc(x.channel)}</span></span></button>`).join('');
   } catch { box.innerHTML = ''; }
 }
@@ -648,7 +697,7 @@ function renderJobs() {
     const extra = j.status === 'downloading' ? [j.speed, j.eta ? 'quedan ' + j.eta : ''].filter(Boolean).join(' · ') : '';
     return `<div class="item job ${j.status === 'error' ? 'err' : ''}" data-job="${j.id}">
       <div class="head">
-        <span class="thumb">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" loading="lazy">` : ic(j.kind === 'audio' ? 'music' : 'video')}</span>
+        <span class="thumb">${j.thumbnail ? coverImg(j.thumbnail, { vid: ytId(j.url || '') }) : ic(j.kind === 'audio' ? 'music' : 'video')}</span>
         <span class="txt"><span class="t">${esc(j.title)}</span><span class="m">${fmtName(j.format)}${q}</span></span>
       </div>
       ${j.status === 'error' ? `<p class="error">${esc(j.error || 'La descarga falló.')}</p>` : `
@@ -670,6 +719,8 @@ async function loadFiles() {
 }
 // portada de un archivo: la guardada junto a él, o la miniatura del sitio
 const coverOf = f => (f.cover ? '/files/' + encodeURIComponent(f.cover) : f.thumbnail || '');
+// datos para el respaldo de la carátula de un archivo (miniatura del video y búsqueda en iTunes)
+const fileArt = f => ({ vid: ytId(f.url || ''), title: f.kind === 'audio' ? f.title || cleanName(f.name) : '', artist: String(f.artist || '').split(/s*,s*/)[0] });
 const libList = () => state.files.filter(f => state.filter === 'all' || f.kind === state.filter);
 function renderFiles() {
   const all = state.files, list = libList();
@@ -677,7 +728,7 @@ function renderFiles() {
   $('#libInfo').textContent = all.length ? `${all.length} archivo${all.length === 1 ? '' : 's'} · ${fmtSize(all.reduce((s, f) => s + f.size, 0))}` : '';
   $('#libList').innerHTML = list.map((f, i) => `
     <div class="item file ${window.player && window.player.current === f.name ? 'playing' : ''}" data-file="${esc(f.name)}">
-      <button class="thumb lib-cover" data-act="play" data-i="${i}" aria-label="Reproducir ${esc(f.title || cleanName(f.name))}">${coverOf(f) ? `<img src="${esc(coverOf(f))}" alt="" loading="lazy">` : ic(f.kind === 'audio' ? 'music' : 'video')}<span class="lib-play">${ic('play')}</span></button>
+      <button class="thumb lib-cover" data-act="play" data-i="${i}" aria-label="Reproducir ${esc(f.title || cleanName(f.name))}">${coverOf(f) || f.kind === 'audio' ? coverImg(coverOf(f), fileArt(f)) : ic('video')}<span class="lib-play">${ic('play')}</span></button>
       <span class="txt"><span class="t">${esc(f.title || cleanName(f.name))}</span><span class="m">${esc([f.artist, f.album].filter(Boolean).join(' · '))}${f.artist || f.album ? '<br>' : ''}${f.ext.toUpperCase()} · ${fmtSize(f.size)} · ${new Date(f.mtime).toLocaleDateString('es-ES')}${f.lyrics ? ' · con letra' : ''}</span></span>
       <button class="round-btn fill" data-act="play" data-i="${i}" aria-label="Reproducir">${ic('play')}</button>
       <a class="round-btn" href="/files/${encodeURIComponent(f.name)}?dl=1" download aria-label="Guardar">${ic('download')}</a>

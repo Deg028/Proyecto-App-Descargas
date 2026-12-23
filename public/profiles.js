@@ -81,7 +81,7 @@ function gateAll(d) {
       ${d.profiles.length ? `<button class="btn outline" data-g="manage">${gate.manage ? 'Listo' : 'Administrar perfiles'}</button>` : ''}
       ${gate.manage ? '' : `<button class="g-link" data-g="guest">Entrar como invitado →</button>`}
     </div>
-  </main><footer class="g-note muted">Tus canciones nunca salen de este PC. Google solo se usa para el nombre y la foto del perfil.</footer>`;
+  </main><footer class="g-note muted">Tus canciones nunca salen de este PC. Google solo se usa para el nombre y la foto del perfil y, si lo permites, para leer tus suscripciones de YouTube.</footer>`;
 }
 
 // PIN de 4 cifras con teclado en pantalla (y el del equipo)
@@ -146,6 +146,7 @@ async function enterProfile(p, resume) {
   closeGate(); toast('Hola, ' + p.name);
   await loadAccount(false);
   state.files = []; await loadFiles(); loadJobs();
+  if (feedKey === 'trend') runFeed('trend');   // «para ti» cambia con el perfil
   if (resume && p.last) {
     const f = state.files.find(x => x.name === p.last.file);
     if (f) player.playList([f], 0, p.last.pos);
@@ -155,7 +156,8 @@ async function asGuest() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ya cerrada */ }
   try { sessionStorage.setItem('tonea.guest', '1'); } catch { /* sin almacenamiento */ }
   if (!account.data.profiles.length) store.set('noGate', true);
-  closeGate(); await loadAccount(false); state.files = []; loadFiles(); loadJobs();
+  closeGate(); await loadAccount(false); state.files = []; await loadFiles(); loadJobs();
+  if (feedKey === 'trend') runFeed('trend');
 }
 async function switchProfile() {
   openSheet('account', false);
@@ -238,10 +240,12 @@ function renderAccount() {
   }
   const l = account.link;
   let g;
-  if (u.google) g = `<div class="acct-g">${G_LOGO}<span>Vinculado con <b>${esc(u.email || 'Google')}</b></span><button class="btn outline" data-g="unlink">Desvincular</button></div>`;
+  if (u.google) g = `<div class="acct-g">${G_LOGO}<span>Vinculado con <b>${esc(u.email || 'Google')}</b></span><button class="btn outline" data-g="unlink">Desvincular</button></div>` +
+    (u.youtube ? '<p class="muted small">«Tendencias para ti» usa tus suscripciones de YouTube (solo lectura).</p>'
+      : '<p class="muted small">Para que «Tendencias para ti» use tus suscripciones de YouTube, vuelve a vincular y acepta el permiso de YouTube (solo lectura).</p><button class="btn outline" data-g="link">Dar permiso de YouTube</button>');
   else if (l && l.code) g = `<div class="acct-code"><p>En cualquier dispositivo abre <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url.replace(/^https?:\/\/(www\.)?/, ''))}</a> y escribe este código:</p>
       <div class="code">${esc(l.code)}</div><p class="muted small"><span class="spin"></span>Esperando a Google…</p><button class="btn outline" data-g="cancel-link">Cancelar</button></div>`;
-  else if (d.google) g = `<button class="gbtn" data-g="link">${G_LOGO}Vincular con Google</button><p class="muted small">Solo para tu nombre y tu foto. Funciona también desde el teléfono: te damos un código para escribir en google.com/device.</p>`;
+  else if (d.google) g = `<button class="gbtn" data-g="link">${G_LOGO}Vincular con Google</button><p class="muted small">Para tu nombre, tu foto y, si lo aceptas, tus suscripciones de YouTube (solo lectura), con las que se arman tus «Tendencias para ti». Funciona también desde el teléfono: te damos un código para escribir en google.com/device.</p>`;
   else g = `<div class="warn">Para vincular Google, crea en Google Cloud un <b>ID de cliente OAuth</b> de tipo <b>TV y dispositivos de entrada limitada</b> y pon <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code> en <code>.env</code>. Los pasos están en el README.</div>`;
   el.innerHTML = `<div class="acct">
     <div class="acct-card">${pAvatar(u, 'md')}<span><div class="t">${esc(u.name)}</div><div class="m">${songsTxt(state.files.filter(f => f.kind === 'audio').length)}${u.locked ? ' · con PIN' : ''}</div></span></div>

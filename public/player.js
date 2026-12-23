@@ -94,7 +94,8 @@ window.player = (() => {
 
   /* ---- pantalla y barra ---- */
   function paintSong(f) {
-    const cover = coverUrl(f), art = cover ? `<img src="${esc(cover)}" alt="">` : ic(f.kind === 'video' ? 'video' : 'music');
+    const cover = coverUrl(f), art = cover || f.kind !== 'video' ? coverImg(cover, fileArt(f)) : ic('video');
+    $('#pbCover').classList.remove('noart'); $('#npArt').classList.remove('noart');
     $('#pbCover').innerHTML = art; $('#npArt').innerHTML = art; paintIcons($('#pbCover')); paintIcons($('#npArt'));
     $('#pbTitle').textContent = $('#npTitle').textContent = titleOf(f);
     $('#pbArtist').textContent = $('#npArtist').textContent = [f.artist, f.album].filter(Boolean).join(' · ');
@@ -145,30 +146,50 @@ window.player = (() => {
     }
     return out.sort((a, b) => a.t - b.t);
   }
-  async function loadLyrics(f) {
+  // lyricOff: ajuste fino de la letra de esta canción, en segundos (positivo = la letra sale más tarde). Se guarda en el PC.
+  let lyricOff = 0, offTimer = 0;
+  const fmtOff = s => (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s).toFixed(1).replace('.', ',') + ' s';
+  async function loadLyrics(f, refresh) {
     lyrics = null; const box = $('#npLyrics');
-    box.innerHTML = '<div class="empty"><span class="spin"></span><p>Buscando la letra…</p></div>';
+    box.innerHTML = `<div class="empty"><span class="spin"></span><p>${refresh ? 'Buscando otra vez la letra…' : 'Buscando la letra…'}</p></div>`;
     let r = null;
-    try { r = await api('/api/lyrics?file=' + encodeURIComponent(f.name)); } catch { /* sin conexión */ }
+    try { r = await api('/api/lyrics?file=' + encodeURIComponent(f.name) + (refresh ? '&refresh=1' : '')); } catch { /* sin conexión */ }
     if (cur() !== f) return;
+    lyricOff = (r && +r.offset) || 0;
     // romaji debajo de cada línea en japonés (botón para mostrarlo u ocultarlo)
     const roman = (r && r.roman) || {}, hasRoman = Object.keys(roman).length > 0;
     const rom = text => (roman[text] ? `<span class="lr">${esc(roman[text])}</span>` : '');
-    const tools = hasRoman ? `<div class="lrc-tools"><button class="chip-btn ${S.roman ? 'on' : ''}" data-roman aria-pressed="${S.roman}">Romaji</button></div>` : '';
+    // Herramientas: romaji, ajuste fino de la sincronización (solo con tiempos) y volver a buscar la letra.
+    const tools = `<div class="lrc-tools">${hasRoman ? `<button class="chip-btn ${S.roman ? 'on' : ''}" data-roman aria-pressed="${S.roman}">Romaji</button>` : ''}
+      ${r && r.synced ? `<span class="lrc-off" role="group" aria-label="Ajustar la sincronización de la letra">
+        <button class="chip-btn" data-loff="-0.5" aria-label="Letra medio segundo antes" title="La letra va tarde: adelantarla">−</button>
+        <b id="lrcOff" title="Ajuste de la letra">${fmtOff(lyricOff)}</b>
+        <button class="chip-btn" data-loff="0.5" aria-label="Letra medio segundo después" title="La letra va adelantada: retrasarla">+</button></span>` : ''}
+      <button class="chip-btn" data-lrefresh title="Buscar la letra otra vez en todas las fuentes">Buscar otra vez</button></div>`;
     box.classList.toggle('no-roman', !S.roman);
     if (r && r.synced) {
       lyrics = parseLrc(r.synced);
       box.innerHTML = tools + '<div class="lrc">' + lyrics.map((l, i) => `<button class="lrc-line" data-lt="${l.t}" data-li="${i}"><span class="lo">${esc(l.text) || '♪'}</span>${rom(l.text)}</button>`).join('') + `</div><p class="lrc-src muted small">Letra: ${esc(r.source)}</p>`;
     } else if (r && r.plain) {
-      box.innerHTML = tools + `<div class="lrc plain">${r.plain.split(/\r?\n/).map(l => `<p class="lp"><span class="lo">${esc(l) || '&nbsp;'}</span>${rom(l.trim())}</p>`).join('')}</div><p class="lrc-src muted small">Letra sin tiempos · ${esc(r.source)}</p>`;
-    } else box.innerHTML = '<div class="empty"><p>No encontramos la letra de esta canción.</p></div>';
+      box.innerHTML = tools + `<div class="lrc plain">${r.plain.split(/\r?\n/).map(l => `<p class="lp"><span class="lo">${esc(l) || '&nbsp;'}</span>${rom(l.trim())}</p>`).join('')}</div><p class="lrc-src muted small">Letra sin tiempos · ${esc(r.source)}. Pulsa «Buscar otra vez» para intentar encontrarla sincronizada.</p>`;
+    } else box.innerHTML = tools + '<div class="empty"><p>No encontramos la letra de esta canción.</p></div>';
     lastLine = -1;
     if (f.name && r && (r.synced || r.plain) && !f.lyrics) f.lyrics = true;
+    if (lyrics) paintLyric(media.currentTime, true);
+  }
+  // Cambia el ajuste fino y lo guarda (un momento después del último toque).
+  function nudgeLyrics(d) {
+    const f = cur(); if (!f || !lyrics) return;
+    lyricOff = Math.max(-30, Math.min(30, Math.round((lyricOff + d) * 10) / 10));
+    const b = $('#lrcOff'); if (b) b.textContent = fmtOff(lyricOff);
+    paintLyric(media.currentTime, true);
+    clearTimeout(offTimer);
+    offTimer = setTimeout(() => api('/api/lyrics/offset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: f.name, offset: lyricOff }) }).catch(() => toast('No se pudo guardar el ajuste de la letra')), 600);
   }
   let lastLine = -1;
   function paintLyric(t, force) {
     if (!lyrics || $('#npLyrics').hidden && !force) return;
-    let i = -1; for (let k = 0; k < lyrics.length && lyrics[k].t <= t + 0.15; k++) i = k;
+    let i = -1; for (let k = 0; k < lyrics.length && lyrics[k].t + lyricOff <= t + 0.15; k++) i = k;
     if (i === lastLine && !force) return;
     lastLine = i;
     $$('#npLyrics .lrc-line').forEach((b, k) => { b.classList.toggle('on', k === i); b.classList.toggle('past', k < i); });
@@ -182,7 +203,7 @@ window.player = (() => {
       const f = queue[qi];
       return `<li class="q-item ${k === pos ? 'on' : ''}" draggable="true" data-qk="${k}">
         <span class="q-grip" aria-hidden="true">${ic('grip')}</span>
-        <button class="q-main" data-qplay="${k}"><span class="q-cover">${coverUrl(f) ? `<img src="${esc(coverUrl(f))}" alt="" loading="lazy">` : ic('music')}</span>
+        <button class="q-main" data-qplay="${k}"><span class="q-cover">${coverUrl(f) || f.kind !== 'video' ? coverImg(coverUrl(f), fileArt(f)) : ic('video')}</span>
           <span class="txt"><span class="t">${esc(titleOf(f))}</span><span class="m">${esc(f.artist || '')}</span></span></button>
         ${k === pos ? '' : `<button class="q-del" data-qdel="${k}" aria-label="Quitar de la cola">${ic('close')}</button>`}
       </li>`;
@@ -263,7 +284,9 @@ window.player = (() => {
   for (const id of ['#pbSeek', '#npSeek']) $(id).addEventListener('input', e => { if (media.duration) media.currentTime = e.target.value / 1000 * media.duration; });
 
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep], [data-roman]'); if (!b) return;
+    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep], [data-roman], [data-loff], [data-lrefresh]'); if (!b) return;
+    if (b.dataset.loff) return nudgeLyrics(+b.dataset.loff);
+    if (b.dataset.lrefresh !== undefined) { const f = cur(); if (f) loadLyrics(f, true); return; }
     if (b.dataset.roman !== undefined) {
       S.roman = !S.roman; store.set('p.roman', S.roman);
       b.classList.toggle('on', S.roman); b.setAttribute('aria-pressed', S.roman); $('#npLyrics').classList.toggle('no-roman', !S.roman);
@@ -272,7 +295,7 @@ window.player = (() => {
     if (b.dataset.npt) return setTab(b.dataset.npt);
     if (b.dataset.qplay !== undefined) { pos = +b.dataset.qplay; return load(true); }
     if (b.dataset.qdel !== undefined) { const k = +b.dataset.qdel, playing = order[pos]; order.splice(k, 1); pos = order.indexOf(playing); return renderQueue(); }
-    if (b.classList.contains('lrc-line')) { media.currentTime = +b.dataset.lt; if (media.paused) media.play(); return; }
+    if (b.classList.contains('lrc-line')) { media.currentTime = Math.max(0, +b.dataset.lt + lyricOff); if (media.paused) media.play(); return; }
     if (b.dataset.eq) return setEq(PRESETS[b.dataset.eq]);
     if (b.dataset.sleep !== undefined) return setSleep(+b.dataset.sleep);
     const c = b.dataset.pc;

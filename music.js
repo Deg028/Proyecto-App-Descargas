@@ -34,10 +34,17 @@ const names = list => (list || []).map(a => str(a.name)).filter(Boolean);
 const secs = d => (d && typeof d.seconds === 'number' ? d.seconds : 0);
 const watchUrl = id => 'https://music.youtube.com/watch?v=' + id;
 
-const song = x => ({
-  kind: 'song', id: x.id, url: watchUrl(x.id), title: str(x.title), artists: names(x.artists || x.authors),
-  album: x.album ? { id: x.album.id || '', name: str(x.album.name) } : null, duration: secs(x.duration), thumbnail: thumbOf(x)
-});
+// Los videos musicales traen un solo autor en "author" (no en "artists"). channelUrl: el canal del primer artista,
+// para mostrar su foto.
+const song = x => {
+  const list = x.artists || x.authors || (x.author ? [x.author] : []);
+  const ch = (list[0] && (list[0].channel_id || list[0].id)) || '';
+  return {
+    kind: 'song', id: x.id, url: watchUrl(x.id), title: str(x.title), artists: names(list),
+    channelUrl: /^UC[\w-]{20,}$/.test(ch) ? 'https://www.youtube.com/channel/' + ch : '',
+    album: x.album ? { id: x.album.id || '', name: str(x.album.name) } : null, duration: secs(x.duration), thumbnail: thumbOf(x)
+  };
+};
 const album = x => ({ kind: 'album', id: x.id, title: str(x.title), artist: str((x.author && x.author.name) || names(x.artists).join(', ')), year: str(x.year), thumbnail: thumbOf(x) });
 const artist = x => ({ kind: 'artist', id: x.id, name: str(x.name || x.title), subscribers: str(x.subscribers), thumbnail: thumbOf(x) });
 
@@ -59,7 +66,8 @@ async function channels(q) {
     const r = await (await youtube()).search(q, { type: 'channel' });
     return (r.results || []).filter(x => x && x.type === 'Channel' && x.author).map(c => {
       const t = (c.author.thumbnails || [])[0];
-      return { name: str(c.author.name), thumbnail: t && t.url ? (t.url.startsWith('//') ? 'https:' + t.url : t.url) : '' };
+      const id = str(c.author.id || c.id);
+      return { name: str(c.author.name), url: /^UC[\w-]{20,}$/.test(id) ? 'https://www.youtube.com/channel/' + id : '', thumbnail: t && t.url ? (t.url.startsWith('//') ? 'https:' + t.url : t.url) : '' };
     });
   });
 }
