@@ -179,14 +179,15 @@ function cards(name, items) {
 }
 
 /* ============ fotos de los canales y artistas ============ */
-// Cada canal muestra su foto original: la del enlace del canal (si se conoce) o la del artista de YouTube Music con ese nombre.
-// Mientras llega (o si no hay), se ven sus iniciales. Se guardan 7 días en este equipo; las que no se encontraron, 1 día.
+// Cada canal muestra su foto original: la del enlace del canal (si se conoce) o, por su nombre, la del canal o artista que se llama igual.
+// Mientras llega (o si no hay), se ven sus iniciales. Se guardan 7 días en este equipo; las que no existen, 1 día.
+// Si YouTube falló al buscarla (respuesta «retry» o sin conexión) no se guarda nada: se vuelve a pedir la próxima vez.
 const PIC_TTL = 7 * 864e5, PIC_MISS_TTL = 864e5;
-const pics = store.get('pics', {}), picWait = new Map();
+const pics = store.get('pics2', {}), picWait = new Map();   // «pics2»: descarta la caché anterior, que guardaba fallos pasajeros
 let picSave = 0, picBusy = 0;
 const picQueue = [];
 function picJob(fn) {   // como mucho 3 peticiones a la vez
-  return new Promise(ok => { picQueue.push(() => fn().then(ok, () => ok(''))); pumpPics(); });
+  return new Promise(ok => { picQueue.push(() => fn().then(ok, () => ok({ src: '', retry: true }))); pumpPics(); });
 }
 function pumpPics() {
   while (picBusy < 3 && picQueue.length) { picBusy++; picQueue.shift()().finally(() => { picBusy--; pumpPics(); }); }
@@ -200,15 +201,17 @@ function channelPic(name, url) {
   if (hit && Date.now() - hit.at < (hit.src ? PIC_TTL : PIC_MISS_TTL)) return Promise.resolve(hit.src);
   if (picWait.has(key)) return picWait.get(key);
   const p = picJob(async () => {
-    let src = url ? (await api('/api/avatar?url=' + encodeURIComponent(url))).avatar : '';
-    if (!src && name) src = (await api('/api/channel-photo?name=' + encodeURIComponent(name))).avatar;
-    return src || '';
-  }).then(src => {
-    pics[key] = { src, at: Date.now() }; picWait.delete(key);
+    let r = url ? await api('/api/avatar?url=' + encodeURIComponent(url)) : { avatar: '' }, retry = !!r.retry;
+    if (!r.avatar && name) { r = await api('/api/channel-photo?name=' + encodeURIComponent(name)); retry = retry || !!r.retry; }
+    return { src: r.avatar || '', retry: retry && !r.avatar };
+  }).then(({ src, retry }) => {
+    picWait.delete(key);
+    if (retry) return src;
+    pics[key] = { src, at: Date.now() };
     clearTimeout(picSave);
     picSave = setTimeout(() => {   // guarda las 400 más recientes
       const keep = Object.entries(pics).sort((a, b) => b[1].at - a[1].at).slice(0, 400);
-      store.set('pics', Object.fromEntries(keep));
+      store.set('pics2', Object.fromEntries(keep));
     }, 800);
     return src;
   });

@@ -579,42 +579,58 @@ app.get('/api/search', async (req, res) => {
 });
 
 // Foto del canal: la página del canal de YouTube la publica en og:image. Se guarda un día por canal.
+// Si la página no responde se lanza un error, para no guardar un fallo pasajero como «sin foto».
 const avatarCache = new Map(), AVATAR_TTL = 24 * 3600 * 1000;
 const CHANNEL_URL = /^https:\/\/(www\.|m\.)?youtube\.com\/(channel\/[\w-]+|@[^/?#]+|c\/[^/?#]+|user\/[^/?#]+)\/?$/;
+async function channelAvatar(url) {
+  const hit = avatarCache.get(url);
+  if (hit && Date.now() - hit.at < AVATAR_TTL) return hit.avatar;
+  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const m = /<meta property="og:image" content="(https:\/\/yt3\.(?:googleusercontent|ggpht)\.com\/[^"]+)"/.exec(await r.text());
+  const avatar = m ? m[1].replace(/=s\d+-/, '=s176-') : '';
+  avatarCache.set(url, { at: Date.now(), avatar });
+  return avatar;
+}
 app.get('/api/avatar', async (req, res) => {
   const url = String(req.query.url || '');
   if (!CHANNEL_URL.test(url)) return res.status(400).json({ error: 'Enlace de canal no válido.' });
-  const hit = avatarCache.get(url);
-  if (hit && Date.now() - hit.at < AVATAR_TTL) return res.json({ avatar: hit.avatar });
-  try {
-    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(15000) });
-    const m = /<meta property="og:image" content="(https:\/\/yt3\.(?:googleusercontent|ggpht)\.com\/[^"]+)"/.exec(await r.text());
-    const avatar = m ? m[1].replace(/=s\d+-/, '=s176-') : '';
-    avatarCache.set(url, { at: Date.now(), avatar });
-    res.json({ avatar });
-  } catch { res.json({ avatar: '' }); }
+  try { res.json({ avatar: await channelAvatar(url) }); } catch { res.json({ avatar: '', retry: true }); }
 });
 
 // Foto de un artista o canal por su nombre (los artistas de la biblioteca no traen enlace de canal):
-// primero el canal de YouTube que se llama igual (su foto original); si no, el artista de YouTube Music con ese nombre.
-// Solo vale un nombre que coincida: mejor las iniciales que la foto de otro.
+// 1) el canal de YouTube que se llama igual (su foto original), 2) el artista de YouTube Music con ese nombre y
+// 3) si YouTube rechaza esas búsquedas, el canal que encuentre yt-dlp. Solo vale un nombre que coincida: mejor las
+// iniciales que la foto de otro. Si alguna búsqueda falló y no se encontró nada, se responde «retry» y no se guarda.
 const photoCache = new Map();
 const plainName = s => String(s || '').toLowerCase().replace(/\s*-\s*topic$/, '').normalize('NFKC').replace(/[\s\p{P}]+/gu, '');
-const pickByName = (list, key) => list.filter(a => a.thumbnail).find(a => plainName(a.name) === key) ||
-  (key.length >= 4 ? list.filter(a => a.thumbnail).find(a => { const k = plainName(a.name); return k.length >= 4 && (k.startsWith(key) || key.startsWith(k)); }) : null);
+const pickByName = (list, key, field = 'thumbnail') => list.filter(a => a[field]).find(a => plainName(a.name) === key) ||
+  (key.length >= 4 ? list.filter(a => a[field]).find(a => { const k = plainName(a.name); return k.length >= 4 && (k.startsWith(key) || key.startsWith(k)); }) : null);
+async function photoByName(name, key) {
+  let failed = false;
+  const tryIt = p => p.catch(() => { failed = true; return []; });
+  let best = pickByName(await tryIt(ytm.channels(name)), key);
+  if (best) return { avatar: best.thumbnail.replace(/=s\d+-/, '=s176-') };
+  best = pickByName(await tryIt(ytm.search(name, 'artist')), key);
+  if (best) return { avatar: best.thumbnail.replace(/=w\d+-h\d+/, '=w176-h176') };
+  // yt-dlp: entre los primeros resultados están el propio canal y videos suyos, con el enlace del canal
+  const d = await tryIt(runJson(['--flat-playlist', '-J', '--no-warnings', 'ytsearch6:' + name]).then(x => x.entries || []));
+  const found = d.filter(Boolean).map(e => e.ie_key === 'YoutubeTab' ? { name: e.title || e.channel, url: e.channel_url || e.url } : { name: e.channel || e.uploader, url: e.channel_url });
+  best = pickByName(found.filter(c => c.url && CHANNEL_URL.test(c.url)), key, 'url');
+  if (best) { try { return { avatar: await channelAvatar(best.url) }; } catch { failed = true; } }
+  return { avatar: '', retry: failed };
+}
 app.get('/api/channel-photo', async (req, res) => {
   const name = String(req.query.name || '').replace(/\s*-\s*topic$/i, '').trim().slice(0, 80);
   if (!name) return res.status(400).json({ error: 'Falta el nombre.' });
   const key = plainName(name), hit = photoCache.get(key);
   if (hit && Date.now() - hit.at < AVATAR_TTL) return res.json({ avatar: hit.avatar });
-  try {
-    let best = pickByName(await ytm.channels(name).catch(() => []), key), avatar = '';
-    if (best) avatar = best.thumbnail.replace(/=s\d+-/, '=s176-');
-    else if ((best = pickByName(await ytm.search(name, 'artist').catch(() => []), key))) avatar = best.thumbnail.replace(/=w\d+-h\d+/, '=w176-h176');
-    photoCache.set(key, { at: Date.now(), avatar });
+  const r = await photoByName(name, key);
+  if (!r.retry) {
+    photoCache.set(key, { at: Date.now(), avatar: r.avatar });
     if (photoCache.size > 500) photoCache.delete(photoCache.keys().next().value);
-    res.json({ avatar });
-  } catch { res.json({ avatar: '' }); }
+  }
+  res.json(r);
 });
 
 // ---------- YouTube Music y letras ----------
