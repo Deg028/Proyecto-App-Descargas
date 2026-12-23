@@ -16,7 +16,9 @@ const cleanName = n => n.replace(/\.[^.]+$/, '').replace(/\s\[[\w-]{6,}\](\s\([^
 // id de YouTube de un enlace (para verlo con el reproductor propio)
 const ytId = u => (/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(u || '') || [])[1] || '';
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+// Logo de Tonea con los colores del tema (rojo Ancona y amarillo Van Gogh): en los avisos y en el aviso breve.
+const TLOGO = '<svg class="tlogo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112"/><circle cx="256" cy="256" r="150"/><path d="M256 170v140m-52-52 52 52 52-52"/></svg>';
+function toast(msg) { const t = $('#toast'); t.innerHTML = TLOGO + '<span></span>'; t.lastChild.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 
 async function api(path, opts) {
   const res = await fetch(path, opts);
@@ -55,6 +57,11 @@ const ICONS = {
   music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
   play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17h.01"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/>',
+  chat: '<path d="M20 11.5a8 8 0 0 1-11.7 7.1L4 20l1.3-4A8 8 0 1 1 20 11.5z"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
@@ -121,14 +128,105 @@ function renderThemeSheet() {
     </button>`).join('');
   paintIcons($('#sheetTheme'));
 }
-const SHEETS = { theme: ['#sheetTheme', '#btnCloseTheme', '#btnTheme'], account: ['#sheetAccount', '#btnCloseAccount', '#btnAccount'] };
+const SHEETS = { theme: ['#sheetTheme', '#btnCloseTheme', '#btnTheme'], account: ['#sheetAccount', '#btnCloseAccount', '#btnAccount'], share: ['#sheetShare', '#btnCloseShare', '#btnShare'] };
 function openSheet(which, open) {
   for (const k of Object.keys(SHEETS)) $(SHEETS[k][0]).hidden = !(open && k === which);
   $('#overlay').hidden = !open;
-  if (open) { if (which === 'theme') renderThemeSheet(); else { renderAccount(); loadPhone(); } $(SHEETS[which][1]).focus(); }
+  if (open) { if (which === 'theme') renderThemeSheet(); else if (which === 'share') renderShare(); else { renderAccount(); loadPhone(); } $(SHEETS[which][1]).focus(); }
   else $(SHEETS[which || 'theme'][2]).focus();
 }
-const closeSheets = () => { if (!$('#sheetTheme').hidden) openSheet('theme', false); else if (!$('#sheetAccount').hidden) openSheet('account', false); };
+const closeSheets = () => { const k = Object.keys(SHEETS).find(k => !$(SHEETS[k][0]).hidden); if (k) openSheet(k, false); };
+/* ============ avisos de Tonea ============ */
+// Sustituyen a confirm()/alert() del sistema (el cuadro gris de Windows): llevan el logo, la letra y los colores del
+// tema. Devuelven una promesa: true si se acepta. En lo que no se puede deshacer, el foco empieza en «Cancelar».
+let dlgDone = null;
+function uiDialog({ title, text = '', ok = 'Aceptar', cancel = 'Cancelar', danger = false, icon = danger ? 'trash' : 'info' }) {
+  if (dlgDone) dlgDone(false);
+  const back = document.activeElement;
+  $('#dlgTitle').textContent = title;
+  $('#dlgText').textContent = text; $('#dlgText').hidden = !text;
+  $('#dlgIc').innerHTML = ic(icon); paintIcons($('#dlgIc'));
+  $('#dlgOk').textContent = ok; $('#dlgOk').classList.toggle('danger-fill', danger);
+  $('#dlgNo').textContent = cancel || ''; $('#dlgNo').hidden = !cancel;
+  $('#dlg').classList.toggle('is-danger', danger);
+  $('#dlgScrim').hidden = false;
+  (danger && cancel ? $('#dlgNo') : $('#dlgOk')).focus();
+  return new Promise(res => {
+    dlgDone = v => { dlgDone = null; $('#dlgScrim').hidden = true; if (back && back.isConnected && back.focus) back.focus(); res(v); };
+  });
+}
+const uiConfirm = o => uiDialog(o);
+const uiAlert = o => uiDialog({ cancel: null, ...o });
+$('#dlgOk').addEventListener('click', () => dlgDone && dlgDone(true));
+$('#dlgNo').addEventListener('click', () => dlgDone && dlgDone(false));
+$('#dlgScrim').addEventListener('click', e => { if (e.target === e.currentTarget && dlgDone) dlgDone(false); });
+$('#dlgScrim').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (dlgDone) dlgDone(false); }
+  else if (e.key === 'Tab') {   // el foco no se sale del aviso
+    const b = $$('.tdlg-btns .btn:not([hidden])'), i = b.indexOf(document.activeElement);
+    e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus();
+  }
+});
+
+/* ============ compartir ============ */
+// 1) Dentro de la app del teléfono («Tonea del PC»): la app abre el menú de compartir de Android/iOS.
+// 2) Navegador con menú de compartir propio (Chrome/Safari del móvil con HTTPS, Tonea instalada como app): ese menú,
+//    con todas las apps del teléfono (y Tonea entre ellas si está instalada).
+// 3) Si no hay ninguno (PC, o el móvil abriendo Tonea por http en la Wi-Fi): el panel de Tonea con las apps más usadas.
+let shareCur = null;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch {}
+  // por http en la red local el navegador no deja usar el portapapeles moderno: el método clásico sí funciona
+  const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} a.remove(); return ok;
+}
+async function shareLink(item) {
+  const url = item && item.url; if (!url) return;
+  const title = item.title || '';
+  if (window.ReactNativeWebView) { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'share', url, title })); return; }
+  if (navigator.share && !desktop) {
+    try { await navigator.share(title ? { title, url } : { url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }   // cerrado por el usuario; con otro error, el panel de Tonea
+  }
+  shareCur = { url, title, thumbnail: item.thumbnail || '' };
+  openSheet('share', true);
+}
+const enc = encodeURIComponent;
+const BRAND = {
+  whatsapp: '<path fill="#fff" d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3zm0 1.6a7.4 7.4 0 1 1-3.8 13.7l-.3-.2-2.7.7.7-2.6-.2-.3A7.4 7.4 0 0 1 12 4.6zM9 7.8c-.2 0-.5 0-.7.3-.3.3-1 1-1 2.3s1 2.7 1.2 2.9c.1.2 2 3.1 4.9 4.3 2.4.9 2.9.8 3.4.7.5-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4l-.5-.3-1.7-.8c-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1-.3-.1-1.1-.4-2.1-1.3-.8-.7-1.3-1.5-1.4-1.8-.2-.2 0-.4.1-.5l.4-.4.2-.4v-.4l-.8-1.9c-.2-.5-.4-.5-.6-.5H9z"/>',
+  telegram: '<path fill="#fff" d="M20.7 4.3 2.9 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.7 5.4c.2.6.4.8.8.8s.6-.2.9-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.1c.3-1.2-.5-1.8-1.4-1.4zM8.6 13.7l9.5-6c.4-.3.9-.1.5.3l-7.8 7.1-.3 3.3-1.9-4.7z"/>',
+  x: '<path fill="#fff" d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.4L5.3 21H2.2l7.3-8.3L2 3h6.4l4.4 5.8L17.8 3zm-1.1 16.2h1.7L7.4 4.7H5.6l11.1 14.5z"/>',
+  facebook: '<path fill="#fff" d="M13.5 21v-7.5H16l.4-3h-2.9V8.7c0-.9.3-1.5 1.5-1.5h1.6V4.5a21 21 0 0 0-2.4-.1c-2.3 0-3.9 1.4-3.9 4v2.1H7.8v3h2.5V21h3.2z"/>'
+};
+const brandIc = k => '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">' + BRAND[k] + '</svg>';
+const SHARE_TO = [
+  { k: 'copy', name: 'Copiar enlace', cls: 'tonea', icon: () => ic('copy') },
+  { k: 'whatsapp', name: 'WhatsApp', cls: 'wa', icon: () => brandIc('whatsapp'), link: (u, t) => 'https://wa.me/?text=' + enc(t ? t + ' ' + u : u) },
+  { k: 'telegram', name: 'Telegram', cls: 'tg', icon: () => brandIc('telegram'), link: (u, t) => 'https://t.me/share/url?url=' + enc(u) + (t ? '&text=' + enc(t) : '') },
+  { k: 'x', name: 'X', cls: 'xx', icon: () => brandIc('x'), link: (u, t) => 'https://x.com/intent/post?url=' + enc(u) + (t ? '&text=' + enc(t) : '') },
+  { k: 'facebook', name: 'Facebook', cls: 'fb', icon: () => brandIc('facebook'), link: u => 'https://www.facebook.com/sharer/sharer.php?u=' + enc(u) },
+  { k: 'email', name: 'Correo', cls: 'plain', icon: () => ic('mail'), link: (u, t) => 'mailto:?subject=' + enc(t || 'Mira esto') + '&body=' + enc((t ? t + '\n' : '') + u) },
+  { k: 'sms', name: 'Mensaje', cls: 'plain', icon: () => ic('chat'), link: (u, t) => 'sms:?&body=' + enc((t ? t + ' ' : '') + u), touch: true }
+];
+function renderShare() {
+  const c = shareCur; if (!c) return;
+  const img = $('#shareThumb'); img.hidden = !c.thumbnail; if (c.thumbnail) img.src = c.thumbnail;
+  $('#shareTitle').textContent = c.title || 'Enlace'; $('#shareUrl').textContent = c.url.replace(/^https?:\/\/(www\.)?/, '');
+  $('#shareGrid').innerHTML = SHARE_TO.filter(x => !x.touch || isTouch).map(x =>
+    `<button type="button" class="share-to" data-share="${x.k}"><span class="sh-ic ${x.cls}">${x.icon()}</span><span>${x.name}</span></button>`).join('');
+  paintIcons($('#sheetShare'));
+}
+$('#shareGrid').addEventListener('click', async e => {
+  const b = e.target.closest('[data-share]'); if (!b || !shareCur) return;
+  const x = SHARE_TO.find(s => s.k === b.dataset.share), { url, title } = shareCur;
+  if (x.k === 'copy') { toast((await copyText(url)) ? 'Enlace copiado' : 'No se pudo copiar el enlace'); return closeSheets(); }
+  const link = x.link(url, title);
+  if (desktop || /^https:/.test(link)) window.open(link, '_blank', 'noopener');   // la app de escritorio lo abre en el navegador
+  else location.href = link;   // correo y mensajes: abren la app del teléfono o del PC
+  closeSheets();
+});
+
 
 /* ============ navegación ============ */
 let currentView = 'home', booted = false;
@@ -957,9 +1055,9 @@ $('#btnLike').addEventListener('click', () => {
   store.set('liked', on ? list.filter(x => x.url !== item.url) : [item, ...list].slice(0, 200));
   paintLike(); toast(on ? 'Quitado de Me gusta' : 'Guardado en Historial → Me gusta');
 });
-$('#btnShare').addEventListener('click', async () => {
-  const u = (state.info && state.info.url) || (wCur && wCur.url); if (!u) return;
-  try { await navigator.clipboard.writeText(u); toast('Enlace copiado'); } catch { toast('No se pudo copiar el enlace'); }
+$('#btnShare').addEventListener('click', () => {
+  const i = state.info || {}, w = wCur || {};
+  shareLink({ url: i.url || w.url, title: i.title || w.title || $('#wTitle').textContent, thumbnail: i.thumbnail || w.thumbnail });
 });
 $('#btnSub').addEventListener('click', () => {
   const name = $('#wChannel').textContent; if (!name) return;
@@ -1044,7 +1142,7 @@ async function loadPhone() {
 }
 $('#phoneBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-copy]'); if (!b) return;
-  try { await navigator.clipboard.writeText(b.dataset.copy); toast('Enlace copiado'); } catch { toast('No se pudo copiar'); }
+  toast((await copyText(b.dataset.copy)) ? 'Enlace copiado' : 'No se pudo copiar');
 });
 
 /* ============ eventos ============ */
@@ -1085,7 +1183,8 @@ document.addEventListener('click', async ev => {
     return loadSynced();
   }
   if (act === 'delete') {
-    if (!confirm('¿Eliminar este archivo del disco?')) return;
+    const nm = t.dataset.file.replace(/\.[^.]+$/, '');
+    if (!(await uiConfirm({ title: 'Eliminar del disco', text: '«' + nm + '» se borrará de tu carpeta de descargas. No se puede deshacer.', ok: 'Eliminar', danger: true }))) return;
     try { await api('/api/files/' + encodeURIComponent(t.dataset.file), { method: 'DELETE' }); toast('Archivo eliminado'); loadFiles(); } catch (e) { toast(e.message); }
     return;
   }
@@ -1193,3 +1292,16 @@ function loadHealth(warn) {
   }).catch(() => {});
 }
 loadHealth(true);
+
+// Compartido desde otra app del teléfono (Tonea instalada como app, menú Compartir → Tonea): llega como ?url=… o
+// ?text=… (YouTube manda el enlace dentro del texto). Con un enlace, se abre el video; con solo texto, se busca.
+(function sharedIn() {
+  const q = new URLSearchParams(location.search);
+  if (!['url', 'text', 'title'].some(k => q.has(k))) return;
+  const all = ['url', 'text', 'title'].map(k => q.get(k) || '').join(' ').trim();
+  ['url', 'text', 'title'].forEach(k => q.delete(k));
+  history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  const m = /https?:\/\/[^\s<>"']+/i.exec(all);
+  if (m) { inp.value = m[0]; $('#btnClear').hidden = false; openWatch({ url: m[0] }, 'home'); }
+  else if (all) { inp.value = all; $('#btnClear').hidden = false; search(all); }
+})();

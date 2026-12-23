@@ -376,6 +376,26 @@
   </div>
 </div>
 
+<!-- Panel de compartir (cuando el sistema no tiene su propio menú de compartir) -->
+<div class="sheet share-sheet" id="sheetShare" role="dialog" aria-modal="true" aria-labelledby="shareH" hidden>
+  <div class="grab"></div>
+  <div class="sheet-head"><h2 id="shareH">Compartir</h2><button class="icon-btn" id="btnCloseShare" aria-label="Cerrar"><i data-icon="close"></i></button></div>
+  <div class="share-prev"><img id="shareThumb" alt="" loading="lazy"><span><b id="shareTitle"></b><small class="muted" id="shareUrl"></small></span></div>
+  <div class="share-grid" id="shareGrid"></div>
+</div>
+
+<!-- Avisos de Tonea (sustituyen a los cuadros del sistema) -->
+<div class="tdlg-scrim" id="dlgScrim" hidden>
+  <div class="tdlg" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgText">
+    <div class="tdlg-brand"><svg class="tlogo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112"/><circle cx="256" cy="256" r="150"/><path d="M256 170v140m-52-52 52 52 52-52"/></svg>Tonea</div>
+    <div class="tdlg-body">
+      <span class="tdlg-ic" id="dlgIc" aria-hidden="true"></span>
+      <div><h2 id="dlgTitle"></h2><p id="dlgText"></p></div>
+    </div>
+    <div class="tdlg-btns"><button type="button" class="btn secondary" id="dlgNo">Cancelar</button><button type="button" class="btn primary" id="dlgOk">Aceptar</button></div>
+  </div>
+</div>
+
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="profiles.js"></script>
 <script src="app.js"></script>

@@ -206,7 +206,7 @@ async function submitForm() {
 }
 async function deleteProfile() {
   const f = gate.form;
-  if (!confirm(`¿Borrar el perfil «${f.name}»? Sus canciones se quedan en el disco.`)) return;
+  if (!(await uiConfirm({ title: 'Borrar el perfil «' + f.name + '»', text: 'Se borran su nombre, su foto y su PIN. Sus canciones se quedan en el disco.', ok: 'Borrar perfil', danger: true }))) return;
   try {
     await api('/api/profiles/' + f.id, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: f.pin }) });
     toast('Perfil borrado'); await loadAccount(false); state.files = []; loadFiles(); loadJobs();

@@ -34,7 +34,9 @@ async function createWindow() {
   // La página de Google para vincular un perfil (google.com/device) se abre en el navegador del sistema:
   // Google no permite iniciar sesión en vistas incrustadas.
   const GOOGLE_DEVICE = /^https:\/\/(www\.)?google\.com\/device(\/|\?|$)/i;
-  win.webContents.setWindowOpenHandler(({ url }) => { if (GOOGLE_DEVICE.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // Compartir: WhatsApp, Telegram, X, Facebook y el correo se abren en el navegador o la app del sistema
+  const SHARE_OUT = /^(https:\/\/(wa\.me|t\.me|x\.com|www\.facebook\.com)\/|mailto:)/i;
+  win.webContents.setWindowOpenHandler(({ url }) => { if (GOOGLE_DEVICE.test(url) || SHARE_OUT.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(origin)) e.preventDefault(); });
   win.webContents.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload; prefs.nodeIntegration = false; prefs.contextIsolation = true;

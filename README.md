@@ -51,6 +51,10 @@ Al reproducir algo de la **Biblioteca**, la lista visible queda como cola y apar
 
 ## Ver videos dentro de Tonea (sin la interfaz de YouTube)
 
+**Compartir:** el botón *Compartir* de un video abre el menú de compartir del teléfono, con todas sus apps, cuando el navegador lo permite (Chrome o Safari con HTTPS, o Tonea instalada como app) y también dentro de la app *Tonea del PC* (Expo). Si no se puede (en el PC, o el móvil abriendo Tonea por http en la Wi-Fi), sale el panel de Tonea: *Copiar enlace*, WhatsApp, Telegram, X, Facebook, Correo y, en el teléfono, Mensaje.
+
+**Avisos:** las preguntas como «Eliminar del disco» o «Borrar el perfil» ya no usan el cuadro gris del sistema: llevan el logo de Tonea y la letra y los colores del tema (abajo, como hoja, en el teléfono). En lo que no se puede deshacer, el foco empieza en *Cancelar*. Escape o tocar fuera cancela.
+
 **Ventanilla:** si cambias de pantalla mientras suena un video (de YouTube o de tu biblioteca), sigue en una ventanilla abajo a la derecha, sin cortarse. Al pasar el cursor aparecen *Volver al video*, pausar y cerrar; tocar el video también lo abre en grande. Poner música de la biblioteca cierra la ventanilla del video de YouTube, para que no suenen dos cosas a la vez.
 
 **Explorar** muestra videos por categorías o por búsqueda, con la interfaz de Tonea. Al tocar uno se reproduce en el reproductor propio (YouTube IFrame Player API) con controles de Tonea: pausa, barra de progreso, volumen y pantalla completa, y la lista **Más como este**. Funciona tanto en la app de escritorio como en el navegador.
@@ -115,6 +119,8 @@ Tonea ya se puede instalar en el teléfono como app (icono, pantalla completa, a
 
 1. En el PC: `$env:HOST="0.0.0.0"; npm start`. La consola muestra la **clave de acceso**; averigua también la IP del PC (`ipconfig`).
 2. En el móvil (misma Wi-Fi) abre `http://IP-DEL-PC:3000/?t=CLAVE` → menú del navegador → **Añadir a pantalla de inicio**. Para que Chrome ofrezca *Instalar app* de verdad hace falta HTTPS; en una red local solo se añade como acceso directo.
+
+**Tonea en el menú Compartir del teléfono:** cuando Tonea está instalada como app de verdad, aparece entre las opciones al pulsar *Compartir* en YouTube (o en cualquier app). Con un enlace, Tonea abre el video para verlo o descargarlo; con solo texto, lo busca. Android solo lo permite a las apps instaladas desde una dirección HTTPS (por ejemplo, con un túnel como Cloudflare Tunnel o Tailscale; protégelo, porque por un túnel no se pide la clave). Abriendo Tonea por http en la Wi-Fi no puede aparecer ahí. La app Expo Go tampoco, porque eso necesita una versión compilada de la app (APK).
 
 Cuidado de interfaz y accesibilidad incluidos: objetos táctiles de 48 px en pantallas táctiles, barra inferior con zona segura, foco visible de alto contraste, enlace «Saltar al contenido», foco al encabezado al cambiar de pantalla (lectores de pantalla), `aria-current` en la pestaña activa, reproductor operable con teclado (espacio, ←/→ ±5 s, M silenciar, F pantalla completa), barra de progreso con tiempo hablado, respeto a «reducir movimiento» y al modo de contraste forzado, y todo el texto escalable. En el móvil el reproductor oculta el volumen (se usan los botones del teléfono).
 

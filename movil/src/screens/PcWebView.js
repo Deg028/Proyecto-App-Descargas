@@ -1,7 +1,7 @@
 // Modo «Tonea del PC»: usa Tonea de tu PC (misma Wi-Fi) como motor de descarga. Se conecta escaneando el QR que
 // muestra el PC (Cuenta → Usar desde el teléfono) y lo que pulses «Guardar» se copia del PC a la Biblioteca del teléfono.
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, SafeAreaView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -62,6 +62,12 @@ export default function PcWebView({ onBack, onDownloaded }) {
 
   async function onMessage(e) {
     let msg; try { msg = JSON.parse(e.nativeEvent.data); } catch { return; }
+    // «Compartir» en la página: abre el menú de compartir del teléfono (WhatsApp, Telegram, etc.)
+    if (msg.type === 'share' && msg.url) {
+      const message = Platform.OS === 'ios' || !msg.title ? msg.url : msg.title + '\n' + msg.url;
+      try { await Share.share({ message, url: msg.url, title: msg.title || 'Compartir' }, { dialogTitle: 'Compartir' }); } catch { flash('No se pudo abrir el menú de compartir.'); }
+      return;
+    }
     if (msg.type !== 'save' || !msg.href) return;
     const t = tokenOf(server), url = msg.href + (t ? (msg.href.includes('?') ? '&' : '?') + 't=' + t : '');
     const name = decodeURIComponent((msg.href.split('/files/')[1] || '').split('?')[0]);
