@@ -129,9 +129,11 @@ Cuidado de interfaz y accesibilidad incluidos: objetos táctiles de 48 px en pan
 
 `npm run qr` arranca Tonea en la red local, muestra un QR en el terminal y abre una página con los códigos. El QR ya incluye la clave de acceso. Escanéalo con la cámara del teléfono (misma Wi-Fi) y se abre Tonea en el navegador del móvil.
 
-## App del teléfono (Expo Go)
+## App del teléfono (Expo Go y APK)
 
-La carpeta `movil/` es una app Expo nativa (sin WebView) para **buscar y descargar música y video con licencia libre**. Funciona sola, sin el PC.
+La carpeta `movil/` es la app de Android/iPhone. **Al abrirse entra en Tonea de tu PC** (la interfaz completa y con el diseño actual: YouTube, YouTube Music, letras, perfiles, descargas…) dentro de la app; la primera vez pide escanear el QR de *Cuenta → Usar desde el teléfono*. *Compartir* abre el menú de compartir del teléfono y *Guardar* copia el archivo del PC al teléfono. Abajo hay cuatro pestañas: **Tonea**, **Música libre**, **Teléfono** (lo guardado en el móvil) y **Ajustes**, con la paleta Brasa.
+
+Sin PC, sirve para **buscar y descargar música y video con licencia libre**:
 
 - **Buscar:** Internet Archive (audio y video) y Jamendo (música). Solo salen resultados con licencia Creative Commons o dominio público reconocida; en Jamendo, solo pistas que el artista permite descargar. Cada resultado muestra licencia y condiciones (crédito, uso comercial, derivadas).
 - **Biblioteca:** los archivos se guardan en el teléfono junto a un `.txt` con el crédito y la licencia. Reproductor de audio y video integrado.
@@ -140,8 +142,14 @@ La carpeta `movil/` es una app Expo nativa (sin WebView) para **buscar y descarg
 Cómo probarla:
 
 1. Instala **Expo Go** en el teléfono (Play Store / App Store).
-2. `cd movil; npm install; npx expo start` y escanea el QR con Expo Go (Android) o con la cámara (iPhone).
+2. `cd movil; npm install; npx expo start` y escanea el QR con Expo Go (Android) o con la cámara (iPhone). Si Expo Go muestra una versión vieja, ciérralo del todo y vuelve a abrir el proyecto.
 3. En *Ajustes* añade la clave de Jamendo (crea una cuenta gratuita en <https://devportal.jamendo.com/> y una aplicación de uso no comercial; copia su `client_id`). Internet Archive no necesita clave.
+
+### APK instalable (Android)
+
+`powershell -ExecutionPolicy Bypass -File scripts\apk-android.ps1` compila `movil/` como APK (versión de lanzamiento, solo arm64) en `D:\ToneaDev` (o la carpeta que indiques con `-Dev`), fuera de OneDrive. Con `-Install` la instala en el teléfono conectado por `adb`. Necesita Java 17, el SDK de Android y, en Windows, las rutas largas activadas y `ninja` 1.12 o más nuevo (detalles al principio del script). La primera compilación tarda 20–40 minutos; las siguientes, unos minutos. La APK permite `http` hacia la IP del PC (`expo-build-properties`), porque *Tonea del PC* va por la Wi-Fi sin cifrar.
+
+Para probarla en el teléfono sin cable: *Opciones para desarrolladores → Depuración inalámbrica → Vincular dispositivo con código de vinculación* y en el PC `adb pair IP:PUERTO CÓDIGO` y `adb connect IP:PUERTO` (el puerto de conexión es el de la pantalla de Depuración inalámbrica, y cambia cada vez que se activa). `adb logcat ReactNativeJS:V AndroidRuntime:E *:S` muestra los errores de la app.
 
 ### Descargar de YouTube desde el teléfono (Tonea del PC)
 
