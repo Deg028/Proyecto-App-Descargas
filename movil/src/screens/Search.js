@@ -143,7 +143,7 @@ const s = StyleSheet.create({
   t: { color: C.ink, fontSize: 15, fontWeight: '700' }, m: { color: C.muted, fontSize: 12.5 },
   dl: { minHeight: 48, minWidth: 64, borderRadius: 24, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }, dlT: { color: C.accentInk, fontWeight: '800', fontSize: 14 },
   no: { color: C.muted, fontSize: 12, maxWidth: 70, textAlign: 'center' },
-  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(8,7,18,.66)' },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: C.overlay },
   sheet: { backgroundColor: C.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 8 },
   track: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.border }
 });

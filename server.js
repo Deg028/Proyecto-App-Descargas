@@ -204,7 +204,9 @@ const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
 const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
 const publicProfile = p => ({
   id: p.id, name: p.name, color: p.color, locked: !!p.pin, pinLen: p.pin ? p.pin.len || 4 : 0, google: !!p.google, youtube: !!(p.google && p.google.yt), picture: pictureOf(p),
-  songs: songsIn(profileDir(p)), last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file)) ? p.last : null
+  songs: songsIn(profileDir(p)),
+  last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file))
+    ? { ...p.last, cover: fs.existsSync(sidecar(path.join(profileDir(p), p.last.file), '.jpg')) ? '/api/profiles/' + p.id + '/last-cover?v=' + (p.last.at || 0) : '' } : null
 });
 function startSession(req, res, p) {
   const sid = b64u(crypto.randomBytes(32));
@@ -322,6 +324,13 @@ app.get('/api/profiles/:id/photo', (req, res) => {
   if (!p || !p.photo || !fs.existsSync(avatarFile(p))) return res.status(404).end();
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');   // la URL cambia (?v=) cada vez que se sube otra
   res.type('jpeg').sendFile(avatarFile(p));
+});
+// Carátula de lo último que sonó (la pantalla de perfiles la muestra en «Seguir escuchando»).
+app.get('/api/profiles/:id/last-cover', (req, res) => {
+  const p = profileById(req.params.id), f = p && p.last && sidecar(path.join(profileDir(p), p.last.file), '.jpg');
+  if (!f || !fs.existsSync(f)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.type('jpeg').sendFile(f);
 });
 // Lo último que sonó, para «Seguir escuchando».
 app.post('/api/profiles/me/last', (req, res) => {

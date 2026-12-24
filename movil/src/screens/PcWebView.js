@@ -1,7 +1,8 @@
 // Modo «Tonea del PC»: usa Tonea de tu PC (misma Wi-Fi) como motor de descarga. Se conecta escaneando el QR que
 // muestra el PC (Cuenta → Usar desde el teléfono) y lo que pulses «Guardar» se copia del PC a la Biblioteca del teléfono.
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, SafeAreaView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -97,8 +98,8 @@ export default function PcWebView({ onBack, onDownloaded }) {
       <SafeAreaView style={s.fill}>
         <StatusBar style="light" />
         <View style={s.box}>
-          <Text style={s.logo} accessibilityRole="header">Tonea del PC</Text>
-          <Text style={s.p}>{failed ? 'No se pudo conectar con el PC.' : 'Descarga a través de tu PC.'}</Text>
+          <Text style={s.logo} accessibilityRole="header">Tonea</Text>
+          <Text style={s.p}>{failed ? 'No se pudo conectar con tu PC.' : 'Conecta con Tonea de tu PC: YouTube, YouTube Music, letras, perfiles y descargas.'}</Text>
           <Text style={s.small}>1. En el PC abre Tonea con «Iniciar Tonea telefono.cmd» (doble clic).{'\n'}2. Allí pulsa el icono de cuenta → Usar desde el teléfono.{'\n'}3. Escanea su código. El teléfono y el PC deben estar en la misma Wi-Fi.</Text>
           <Pressable accessibilityRole="button" onPress={startScan} style={({ pressed }) => [s.btn, pressed && { opacity: 0.8 }]}><Text style={s.btnT}>Escanear código QR</Text></Pressable>
           <Text style={s.label} nativeID="lbl">O pega el enlace</Text>
@@ -106,7 +107,7 @@ export default function PcWebView({ onBack, onDownloaded }) {
             autoCapitalize="none" autoCorrect={false} keyboardType="url" returnKeyType="go" onSubmitEditing={() => use(draft)} />
           <Pressable accessibilityRole="button" onPress={() => use(draft)} style={s.ghost}><Text style={s.ghostT}>Conectar</Text></Pressable>
           {!!note && <Text style={s.small}>{note}</Text>}
-          <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Text style={s.backT}>← Volver a Tonea</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Text style={s.backT}>Usar sin el PC (música libre y biblioteca del teléfono)</Text></Pressable>
         </View>
       </SafeAreaView>
     );
@@ -116,13 +117,14 @@ export default function PcWebView({ onBack, onDownloaded }) {
     <SafeAreaView style={s.fill}>
       <StatusBar style="light" />
       <View style={s.bar}>
-        <Pressable accessibilityRole="button" onPress={onBack} style={s.barBtn}><Text style={s.backT}>← Volver a Tonea</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={onBack} style={s.barBtn}><Text style={s.backT}>En el teléfono</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={() => { setServer(null); setFailed(false); }} style={s.barBtn}><Text style={s.backT}>Cambiar PC</Text></Pressable>
       </View>
       <WebView
         ref={web} source={{ uri: server }} style={s.fill} containerStyle={{ backgroundColor: C.bg }}
         javaScriptEnabled domStorageEnabled allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false} allowsFullscreenVideo
         setSupportMultipleWindows={false} originWhitelist={['http://*', 'https://*']}
+        injectedJavaScriptBeforeContentLoaded={"document.documentElement.classList.add('in-app'); true;"}
         injectedJavaScript={INJECT} onMessage={onMessage}
         onNavigationStateChange={n => setCanBack(n.canGoBack)}
         onError={() => setFailed(true)} onHttpError={e => { if (e.nativeEvent.statusCode >= 500) setFailed(true); }}
@@ -136,13 +138,13 @@ export default function PcWebView({ onBack, onDownloaded }) {
 const s = StyleSheet.create({
   fill: { flex: 1, backgroundColor: C.bg }, center: { alignItems: 'center', justifyContent: 'center' },
   box: { flex: 1, padding: 24, justifyContent: 'center', gap: 14 },
-  logo: { color: C.ink, fontSize: 32, fontWeight: '800' }, p: { color: C.ink, fontSize: 18, fontWeight: '600' },
+  logo: { color: C.accent, fontSize: 36, fontWeight: '800', letterSpacing: -0.5 }, p: { color: C.ink, fontSize: 18, fontWeight: '600' },
   small: { color: C.muted, fontSize: 15, lineHeight: 22 }, label: { color: C.ink, fontSize: 15, fontWeight: '600', marginTop: 6 },
   input: { minHeight: 52, borderRadius: 26, borderWidth: 1.5, borderColor: C.border, paddingHorizontal: 20, color: C.ink, fontSize: 16 },
   btn: { minHeight: 52, borderRadius: 26, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' }, btnT: { color: C.accentInk, fontSize: 17, fontWeight: '800' },
   ghost: { minHeight: 52, borderRadius: 26, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' }, ghostT: { color: C.ink, fontSize: 16, fontWeight: '700' },
   back: { minHeight: 48, alignItems: 'center', justifyContent: 'center' }, backT: { color: C.muted, fontSize: 15, fontWeight: '600' },
-  bar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 8 }, barBtn: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  scanBar: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 10, backgroundColor: 'rgba(25,24,41,.92)' },
+  bar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 8, backgroundColor: C.bg }, barBtn: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
+  scanBar: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, gap: 10, backgroundColor: 'rgba(22,16,13,.94)' },
   toast: { position: 'absolute', left: 16, right: 16, bottom: 24, padding: 14, borderRadius: 16, backgroundColor: C.surface2 }, toastT: { color: C.ink, fontSize: 14, lineHeight: 20 }
 });

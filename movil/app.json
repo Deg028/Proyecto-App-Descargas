@@ -2,20 +2,23 @@
   "expo": {
     "name": "Tonea",
     "slug": "tonea-movil",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#191829",
+    "backgroundColor": "#16100D",
     "icon": "./assets/icon.png",
     "splash": {
-      "backgroundColor": "#191829"
+      "backgroundColor": "#16100D",
+      "image": "./assets/icon.png",
+      "resizeMode": "contain"
     },
     "android": {
       "package": "app.tonea.movil",
       "adaptiveIcon": {
-        "backgroundColor": "#191829",
-        "foregroundImage": "./assets/icon.png"
-      }
+        "backgroundColor": "#312520",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "versionCode": 2
     },
     "ios": {
       "bundleIdentifier": "app.tonea.movil",
@@ -25,7 +28,20 @@
       "expo-status-bar",
       "expo-audio",
       "expo-video",
-      ["expo-camera", { "cameraPermission": "Tonea usa la cámara para leer el código QR de Tonea en tu PC." }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Tonea usa la cámara para leer el código QR de Tonea en tu PC."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ]
   }
 }

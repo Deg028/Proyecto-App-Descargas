@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Modal, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { C, fmtDur } from '../theme';
@@ -36,7 +37,7 @@ function VideoBody({ entry }) {
 export default function Player({ entry, onClose }) {
   return (
     <Modal visible={!!entry} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={s.fill}>
+      <SafeAreaProvider><SafeAreaView style={s.fill}>
         {entry && (
           <>
             <View style={s.head}>
@@ -50,7 +51,7 @@ export default function Player({ entry, onClose }) {
             <Text style={s.credit}>{entry.credit}</Text>
           </>
         )}
-      </SafeAreaView>
+      </SafeAreaView></SafeAreaProvider>
     </Modal>
   );
 }

@@ -2,6 +2,8 @@
 /* ============ utilidades ============ */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Dentro de la app del teléfono (Tonea del PC en la app Expo/APK): la app ya reserva el sitio de las barras del sistema.
+if (window.ReactNativeWebView) document.documentElement.classList.add('in-app');
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tonea.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('tonea.' + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
@@ -896,7 +898,7 @@ async function loadFiles() {
 // portada de un archivo: la guardada junto a él, o la miniatura del sitio
 const coverOf = f => (f.cover ? '/files/' + encodeURIComponent(f.cover) : f.thumbnail || '');
 // datos para el respaldo de la carátula de un archivo (miniatura del video y búsqueda en iTunes)
-const fileArt = f => ({ vid: ytId(f.url || ''), title: f.kind === 'audio' ? f.title || cleanName(f.name) : '', artist: String(f.artist || '').split(/s*,s*/)[0] });
+const fileArt = f => ({ vid: ytId(f.url || ''), title: f.kind === 'audio' ? f.title || cleanName(f.name) : '', artist: String(f.artist || '').split(/\s*,\s*/)[0] });
 const libList = () => state.files.filter(f => state.filter === 'all' || f.kind === state.filter);
 function renderFiles() {
   const all = state.files, list = libList();

@@ -54,7 +54,7 @@ function gateEntry(d) {
     <div class="g-tags"><span class="g-tag on">♫ ${songsTxt(p.songs)}</span>${p.google ? '<span class="g-tag">Google vinculado</span>' : p.locked ? '<span class="g-tag">Con PIN</span>' : ''}</div>
     <button class="g-go" data-g="pick" data-id="${p.id}">Continuar como ${first} <span aria-hidden="true">→</span></button>
     ${last ? `<button class="g-resume" data-g="resume" data-id="${p.id}" aria-label="Seguir escuchando ${esc(last.title)}">
-      <span class="g-rcover" aria-hidden="true">${esc((last.title || '♪').trim().charAt(0))}</span>
+      <span class="g-rcover" aria-hidden="true">${typeof coverImg === 'function' ? coverImg(last.cover || '', { title: last.title, artist: String(last.artist || '').split(/\s*,\s*/)[0] }) : ''}<b>${esc((last.title || '♪').trim().charAt(0))}</b></span>
       <span class="g-rtxt"><small>Seguir escuchando</small><b>${esc(last.title || last.file)}</b><span class="muted">${esc(last.artist)}</span>
         ${last.duration ? `<span class="g-rbar"><i style="width:${Math.min(100, last.pos / last.duration * 100)}%"></i></span><span class="g-rtime">${fmtClock(last.pos)} / ${fmtClock(last.duration)}</span>` : ''}</span>
       <span class="g-rplay" aria-hidden="true">▶</span></button>` : ''}

@@ -1,7 +1,9 @@
-// Colores del tema "Coral nocturno" de Tonea (los mismos que public/style.css).
+// Colores del tema «Brasa» de Tonea (los mismos que public/style.css): rojo Ancona #550108, amarillo Van Gogh
+// #F5B70A y negro carbón #312520.
 export const C = {
-  bg: '#191829', surface: '#232238', surface2: '#2C2B45', border: '#3F3E5E',
-  ink: '#F2EEF6', muted: '#AEABC6', accent: '#D08A78', accentInk: '#1A1424', danger: '#FF9C94', success: '#7ED9AE'
+  bg: '#16100D', surface: '#201813', surface2: '#312520', border: '#3B2D26',
+  ink: '#FBF1E3', muted: '#C9B7A6', accent: '#F5B70A', accentInk: '#2A1A10', brand: '#550108', brandInk: '#FFE7B8',
+  danger: '#FF8E7E', success: '#86D9A8', overlay: 'rgba(10,6,4,.72)'
 };
 
 export const fmtDur = s => {
