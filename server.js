@@ -25,7 +25,16 @@ try {
 } catch { /* sin .env */ }
 
 const EXE = process.platform === 'win32' ? '.exe' : '';
-const YTDLP = path.join(BIN, 'yt-dlp' + EXE);
+// En la app de Android (android.js), yt-dlp es el de la librería youtubedl-android: se ejecuta con su Python
+// (TONEA_YTDLP = { cmd, pre, env }), con QuickJS como intérprete de JavaScript y con su ffmpeg. Las fichas, carátulas
+// y letras van a TONEA_META_DIR para no llenar de .json y .jpg la carpeta de música del teléfono.
+const YT_ANDROID = process.env.TONEA_YTDLP ? JSON.parse(process.env.TONEA_YTDLP) : null;
+const YTDLP = YT_ANDROID ? YT_ANDROID.pre[YT_ANDROID.pre.length - 1] : path.join(BIN, 'yt-dlp' + EXE);
+const FFMPEG_DIR = process.env.TONEA_FFMPEG_DIR || BIN;
+const META = process.env.TONEA_META_DIR ? path.resolve(process.env.TONEA_META_DIR) : '';
+if (META) fs.mkdirSync(META, { recursive: true });
+// orden, argumentos y entorno para ejecutar yt-dlp
+const ytExec = args => (YT_ANDROID ? [YT_ANDROID.cmd, [...YT_ANDROID.pre, ...args], { ...process.env, ...YT_ANDROID.env }] : [YTDLP, args, process.env]);
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_PARALLEL = 2;
@@ -152,6 +161,7 @@ function lanAddresses() {
 // Solo responde en el propio PC: los enlaces llevan la clave de acceso.
 app.get('/api/lan', async (req, res) => {
   if (!isLocal(req)) return res.status(403).json({ error: 'Solo disponible en el PC.' });
+  if (YT_ANDROID) return res.status(404).json({ error: 'Tonea ya está en este teléfono.' });   // sin QR ni enlaces
   const links = !EXPOSED ? [] : await Promise.all(lanAddresses().map(async a => {
     const url = `http://${a.ip}:${PORT}/?t=${TOKEN}`;
     return { name: a.name, url, svg: await QR.toString(url, { type: 'svg', margin: 1, width: 200 }) };
@@ -454,7 +464,8 @@ function cookieArgs() {
 const cookieSource = () => (fs.existsSync(COOKIES_FILE) ? 'archivo' : process.env.COOKIES_FROM_BROWSER ? 'navegador: ' + process.env.COOKIES_FROM_BROWSER : '');
 // UTF-8 en la salida: en Windows, sin esto, los títulos en japonés, con emojis, etc. llegan rotos (y no se encuentra el archivo).
 const spawnYtdlp = args => {
-  const p = spawn(YTDLP, ['--encoding', 'utf-8', '--js-runtimes', 'node:' + JS.path, ...cookieArgs(), ...args], { windowsHide: true, env: { ...process.env, ...JS.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
+  const [cmd, all, env] = ytExec(['--encoding', 'utf-8', '--js-runtimes', process.env.TONEA_JS_RUNTIMES || 'node:' + JS.path, ...cookieArgs(), ...args]);
+  const p = spawn(cmd, all, { windowsHide: true, env: { ...env, ...JS.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' } });
   p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8');   // sin partir caracteres entre trozos
   return p;
 };
@@ -478,7 +489,8 @@ setSubtitleSource(id => new Promise(resolve => {
 
 function ytdlpVersion() {
   if (!fs.existsSync(YTDLP)) return '';
-  const r = spawnSync(YTDLP, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 20000 });
+  const [cmd, all, env] = ytExec(['--version']);
+  const r = spawnSync(cmd, all, { encoding: 'utf8', windowsHide: true, timeout: 20000, env });
   return (r.stdout || '').trim();
 }
 let YTDLP_VERSION = ytdlpVersion();
@@ -492,7 +504,8 @@ function updateYtdlp() {
   updating = new Promise(resolve => {
     if (!fs.existsSync(YTDLP)) return resolve({ ok: false, changed: false, version: '', message: 'Falta yt-dlp. Ejecuta "npm run setup".' });
     const before = YTDLP_VERSION;
-    const p = spawn(YTDLP, ['-U'], { windowsHide: true });
+    const [cmd, all, env] = ytExec(['-U']);
+    const p = spawn(cmd, all, { windowsHide: true, env });
     let out = '';
     p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (out += d));
     p.on('error', e => resolve({ ok: false, changed: false, version: before, message: e.message }));
@@ -969,7 +982,11 @@ const queue = [];
 let running = 0;
 
 // Junto a cada archivo: NOMBRE.json (título, artista, portada…), NOMBRE.lrc (letra) y NOMBRE.jpg (portada).
-const sidecar = (full, ext) => (ext === '.json' ? full + '.json' : full.replace(/\.[^.\\/]+$/, '') + ext);
+// (En Android van a la carpeta de fichas, TONEA_META_DIR.)
+const sidecar = (full, ext) => {
+  const f = ext === '.json' ? full + '.json' : full.replace(/\.[^.\\/]+$/, '') + ext;
+  return META ? path.join(META, path.basename(f)) : f;
+};
 function readMeta(full) {
   try { return JSON.parse(fs.readFileSync(sidecar(full, '.json'), 'utf8')); } catch { return { title: cleanTitle(path.basename(full)), artist: '' }; }
 }
@@ -1007,7 +1024,7 @@ function buildArgs(job) {
     '--progress-template', 'postprocess:TNPP|%(progress.status)s',
     // Nombre del archivo: «Canción - Autor», sin el id del video ni la calidad. El autor es el primero de la lista de
     // artistas (YouTube repite a veces el mismo: "A, A, A") o, si no hay, el canal.
-    '--ffmpeg-location', BIN, '-P', job.dir, '-o', '%(track,title).100B - %(artists.0,artist,creator,uploader,channel).60B.%(ext)s',
+    '--ffmpeg-location', FFMPEG_DIR, '-P', job.dir, ...(process.env.TONEA_TEMP ? ['-P', 'temp:' + process.env.TONEA_TEMP] : []), '-o', '%(track,title).100B - %(artists.0,artist,creator,uploader,channel).60B.%(ext)s',
     // los canales automáticos de YouTube Music se llaman «Artista - Topic»: en el nombre y en los datos va solo el artista
     '--replace-in-metadata', 'artist,creator,uploader,channel', '\\s*-\\s*Topic$', '',
     '--windows-filenames', '--no-mtime', '--embed-metadata',
@@ -1121,6 +1138,10 @@ function runJob(job) {
 function finishJob(job) {
   const full = path.join(job.dir, job.file), m = job.meta || {};
   const jpg = sidecar(full, '.jpg');
+  if (META) {   // yt-dlp deja la portada al lado del archivo: se pasa a la carpeta de fichas
+    const near = full.replace(/\.[^.\\/]+$/, '') + '.jpg';
+    try { if (fs.existsSync(near)) { fs.copyFileSync(near, jpg); fs.unlinkSync(near); } } catch { /* se queda donde está */ }
+  }
   const meta = {
     title: m.title || job.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, id: m.id || '',
     url: job.url, thumbnail: job.thumbnail, cover: fs.existsSync(jpg) ? path.basename(jpg) : '', ...(job.lyrics ? {} : { noLyrics: true }), ...(job.cut ? { cut: job.cut } : {})
@@ -1291,8 +1312,12 @@ function signedDir(req, n) {
 function safeName(req, name) {
   const n = path.basename(String(name || ''));
   const dir = signedDir(req, n) || userDir(req);
-  const full = path.join(dir, n);
-  return n && full.startsWith(dir + path.sep) && fs.existsSync(full) && fs.statSync(full).isFile() ? { n, full } : null;
+  // en Android, las portadas y las letras están en la carpeta de fichas
+  for (const d of META && /\.(jpg|lrc)$/i.test(n) ? [dir, META] : [dir]) {
+    const full = path.join(d, n);
+    if (n && full.startsWith(d + path.sep) && fs.existsSync(full) && fs.statSync(full).isFile()) return { n, full };
+  }
+  return null;
 }
 
 app.get('/api/files', (req, res) => {
@@ -1305,7 +1330,7 @@ app.get('/api/files', (req, res) => {
     // datos de la ficha (si la descarga es de antes, solo hay el nombre)
     const full = path.join(dir, f.name), m = readMeta(full);
     return { ...f, title: m.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, url: m.url || '', thumbnail: m.thumbnail || '',
-      cover: m.cover && fs.existsSync(path.join(dir, m.cover)) ? m.cover : '', lyrics: fs.existsSync(sidecar(full, '.lrc')) };
+      cover: m.cover && fs.existsSync(META ? sidecar(full, '.jpg') : path.join(dir, m.cover)) ? m.cover : '', lyrics: fs.existsSync(sidecar(full, '.lrc')) };
   });
   const me = ownerOf(req);
   res.json(files.map(f => ({ ...f, dl: dlLink(me, f.name) })));
@@ -1329,7 +1354,7 @@ app.delete('/api/files/:name', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => res.json({
-  ytdlp: fs.existsSync(YTDLP), ffmpeg: fs.existsSync(path.join(BIN, 'ffmpeg' + EXE)),
+  ytdlp: fs.existsSync(YTDLP), ffmpeg: fs.existsSync(path.join(FFMPEG_DIR, 'ffmpeg' + EXE)), android: !!YT_ANDROID,
   ytdlpVersion: YTDLP_VERSION, jsRuntime: path.basename(JS.path), cookies: cookieSource(), updating: !!updating
 }));
 app.post('/api/ytdlp/update', async (req, res) => res.json(await updateYtdlp()));

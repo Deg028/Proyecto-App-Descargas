@@ -131,7 +131,19 @@ Cuidado de interfaz y accesibilidad incluidos: objetos táctiles de 48 px en pan
 
 ## App del teléfono (Expo Go y APK)
 
-La carpeta `movil/` es la app de Android/iPhone. **Al abrirse entra en Tonea de tu PC** (la interfaz completa y con el diseño actual: YouTube, YouTube Music, letras, perfiles, descargas…) dentro de la app; la primera vez pide escanear el QR de *Cuenta → Usar desde el teléfono*. *Compartir* abre el menú de compartir del teléfono y *Guardar* copia el archivo del PC al teléfono (con un enlace firmado por el PC que dice de qué perfil es y caduca en 24 horas). En Android, las canciones van a la carpeta que elijas en *Ajustes → Carpeta de las canciones* (la primera vez lo pregunta; el selector se abre en `snaptube/download/SnapTube Audio`), así se ven en cualquier reproductor; los videos se quedan en la Biblioteca de Tonea. Abajo hay cuatro pestañas: **Tonea**, **Música libre**, **Teléfono** (lo guardado en el móvil) y **Ajustes**, con la paleta Brasa.
+### Tonea completo en el teléfono, sin PC (APK de Android)
+
+La APK lleva dentro **el mismo Tonea del PC**: al abrirla arranca su propio servidor en el teléfono (Node.js móvil 18, `android.js`) con **yt-dlp, Python, QuickJS y ffmpeg** de [youtubedl-android](https://github.com/yausername/youtubedl-android) 0.18.1, y muestra la interfaz de siempre. No hace falta PC, código QR ni enlace: buscar, ver, YouTube Music, letras, perfiles y descargas funcionan en el teléfono (con sus propios perfiles e historial, separados de los del PC).
+
+- **Dónde se guardan las canciones:** en `snaptube/download/SnapTube Audio`. La primera vez la app pide el permiso de Android *Acceso para administrar todos los archivos*; sin él, se guardan en la carpeta de la app (`Android/data/app.tonea.movil/files/Music/Tonea`). Las canciones nuevas se avisan a Android para que salgan en cualquier reproductor, y la biblioteca de Tonea muestra también lo que ya había en esa carpeta.
+- **Fichas, carátulas y letras** van a una carpeta interna de la app (`TONEA_META_DIR`) para no llenar la carpeta de música de `.json` y `.jpg`; la carátula va además dentro del MP3.
+- **Modo Android del servidor:** `server.js` lee `TONEA_YTDLP` (orden, argumentos y entorno de yt-dlp), `TONEA_JS_RUNTIMES`, `TONEA_FFMPEG_DIR`, `TONEA_META_DIR` y `TONEA_TEMP` (los archivos a medio descargar). En el PC no cambia nada.
+- **Código:** el módulo nativo está en `movil/modules/tonea-engine` (Kotlin y C++) y `scripts/empaquetar-android.js` empaqueta el servidor para la APK. Los registros del motor: `adb logcat -s ToneaNode ToneaEngine`.
+- Si el motor no arranca, la app ofrece *Usar Tonea del PC* (por la Wi-Fi, como antes).
+
+### Tonea del PC desde el teléfono
+
+Si el motor del teléfono no arranca (o en iPhone), la app usa **Tonea de tu PC** (la interfaz completa y con el diseño actual: YouTube, YouTube Music, letras, perfiles, descargas…) dentro de la app; la primera vez pide escanear el QR de *Cuenta → Usar desde el teléfono*. *Compartir* abre el menú de compartir del teléfono y *Guardar* copia el archivo del PC al teléfono (con un enlace firmado por el PC que dice de qué perfil es y caduca en 24 horas). En Android, las canciones van a la carpeta que elijas en *Ajustes → Carpeta de las canciones* (la primera vez lo pregunta; el selector se abre en `snaptube/download/SnapTube Audio`), así se ven en cualquier reproductor; los videos se quedan en la Biblioteca de Tonea. Abajo hay cuatro pestañas: **Tonea**, **Música libre**, **Teléfono** (lo guardado en el móvil) y **Ajustes**, con la paleta Brasa.
 
 Sin PC, sirve para **buscar y descargar música y video con licencia libre**:
 

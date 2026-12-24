@@ -1,5 +1,5 @@
-// Tonea móvil: al abrirse entra en Tonea de tu PC (la interfaz completa: YouTube, YouTube Music, letras, perfiles…)
-// dentro de la app. Sin PC, busca y descarga música con licencia libre (Jamendo, Internet Archive) al teléfono.
+// Tonea móvil. En Android, Tonea completo funciona dentro de la app, sin PC (LocalTonea: el mismo servidor del PC con
+// yt-dlp). Como alternativas: usar Tonea del PC por la Wi-Fi (PcWebView) o la música con licencia libre (pestañas).
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -9,6 +9,8 @@ import Library from './src/screens/Library';
 import Settings from './src/screens/Settings';
 import Player from './src/screens/Player';
 import PcWebView from './src/screens/PcWebView';
+import LocalTonea from './src/screens/LocalTonea';
+import * as Engine from './modules/tonea-engine';
 import { deleteEntry } from './src/downloader';
 import { loadLibrary, loadSettings, saveLibrary, saveSettings } from './src/storage';
 import { C } from './src/theme';
@@ -17,7 +19,8 @@ const TABS = [['pc', 'Tonea'], ['search', 'Música libre'], ['library', 'Teléfo
 
 export default function App() {
   const [tab, setTab] = useState('search'), [settings, setSettings] = useState({ jamendoKey: '' });
-  const [library, setLibrary] = useState([]), [playing, setPlaying] = useState(null), [pc, setPc] = useState(true), [ready, setReady] = useState(false);
+  const [library, setLibrary] = useState([]), [playing, setPlaying] = useState(null), [pc, setPc] = useState(!Engine.available), [ready, setReady] = useState(false);
+  const [local, setLocal] = useState(Engine.available);
 
   useEffect(() => { Promise.all([loadSettings(), loadLibrary()]).then(([s, l]) => { setSettings(s); setLibrary(l); setReady(true); }); }, []);
 
@@ -28,6 +31,7 @@ export default function App() {
   const onDelete = useCallback(entry => { deleteEntry(entry); setLibrary(prev => { const next = prev.filter(e => e.id !== entry.id); saveLibrary(next); return next; }); }, []);
   const onSave = useCallback(async s => { await saveSettings(s); setSettings(s); }, []);
 
+  if (local) return <SafeAreaProvider><LocalTonea onUsePc={() => { setLocal(false); setPc(true); }} /></SafeAreaProvider>;
   if (pc) return <SafeAreaProvider><PcWebView onBack={() => setPc(false)} onDownloaded={onDownloaded} /></SafeAreaProvider>;
   if (!ready) return <View style={s.fill} />;
 

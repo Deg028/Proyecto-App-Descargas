@@ -81,7 +81,7 @@ function gateAll(d) {
       ${d.profiles.length ? `<button class="btn outline" data-g="manage">${gate.manage ? 'Listo' : 'Administrar perfiles'}</button>` : ''}
       ${gate.manage ? '' : `<button class="g-link" data-g="guest">Entrar como invitado →</button>`}
     </div>
-  </main><footer class="g-note muted">Tus canciones nunca salen de este PC. Google solo se usa para el nombre y la foto del perfil y, si lo permites, para leer tus suscripciones de YouTube.</footer>`;
+  </main><footer class="g-note muted">Tus canciones nunca salen de este ${document.documentElement.classList.contains('on-phone') ? 'teléfono' : 'PC'}. Google solo se usa para el nombre y la foto del perfil y, si lo permites, para leer tus suscripciones de YouTube.</footer>`;
 }
 
 // PIN de 4 a 8 cifras con teclado en pantalla (y el del equipo)

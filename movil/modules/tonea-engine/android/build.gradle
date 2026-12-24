@@ -1,0 +1,35 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.tonea'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.toneaengine"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles "proguard-rules.pro"
+    ndk { abiFilters 'arm64-v8a' }
+    externalNativeBuild {
+      cmake { arguments "-DANDROID_STL=c++_shared" }
+    }
+  }
+  externalNativeBuild {
+    cmake { path "CMakeLists.txt" }
+  }
+  // libnode.so de Node.js móvil (lo copia scripts/apk-android.ps1)
+  sourceSets {
+    main { jniLibs.srcDirs = ['libnode/bin'] }
+  }
+  // el paquete del servidor ya va comprimido
+  androidResources { noCompress += ['zip'] }
+}
+
+dependencies {
+  // yt-dlp con Python, QuickJS (para YouTube) y ffmpeg, compilados para Android
+  implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
+  implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
+}
