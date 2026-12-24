@@ -252,7 +252,13 @@ function renderAccount() {
   el.innerHTML = `<div class="acct">
     <div class="acct-card">${pAvatar(u, 'md')}<span><div class="t">${esc(u.name)}</div><div class="m">${songsTxt(state.files.filter(f => f.kind === 'audio').length)}${u.locked ? ' · con PIN' : ''}</div></span></div>
     <div class="g-row"><button class="btn outline" data-g="switch">Cambiar de perfil</button><button class="btn outline" data-g="edit-me">Editar perfil</button></div>
-    <span class="label">Google</span>${g}</div>`;
+    <span class="label">Google</span>${g}${ytmAccount(u)}</div>`;
+}
+// YouTube Music (tus recomendaciones en Música): la sesión se inicia desde la app del teléfono.
+function ytmAccount(u) {
+  if (u.ytm) return `<span class="label">YouTube Music</span><div class="acct-g"><span>Sesión iniciada: tus recomendaciones aparecen en <b>Música</b>.</span><button class="btn outline" data-g="ytm-logout">Cerrar sesión</button></div>`;
+  if (typeof canYtmLogin === 'function' && canYtmLogin()) return `<span class="label">YouTube Music</span><p class="muted small">Inicia sesión para ver en Música tus mixes y selecciones de YouTube Music.</p><button class="btn outline" data-g="ytm-login">Iniciar sesión en YouTube Music</button>`;
+  return '';
 }
 async function linkGoogle() {
   try {
@@ -324,6 +330,12 @@ function initProfiles() {
     if (g === 'switch') return switchProfile();
     if (g === 'link') return linkGoogle();
     if (g === 'cancel-link') { account.link = null; return renderAccount(); }
+    if (g === 'ytm-login') return window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ytm-login' }));
+    if (g === 'ytm-logout') {
+      api('/api/profiles/me/ytm', { method: 'DELETE' }).then(() => { toast('Sesión de YouTube Music cerrada'); return loadAccount(false); })
+        .then(() => { renderAccount(); if (typeof feedKey !== 'undefined' && feedKey === 'music') loadMusicHome(); }).catch(e => toast(e.message));
+      return;
+    }
     if (g === 'copy-code') {
       if (account.link) copyText(account.link.code).then(ok => toast(ok ? 'Código copiado: pégalo en Google' : 'No se pudo copiar el código'));
       return;

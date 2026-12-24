@@ -98,6 +98,7 @@ window.player = (() => {
     $('#pbCover').classList.remove('noart'); $('#npArt').classList.remove('noart');
     $('#pbCover').innerHTML = art; $('#npArt').innerHTML = art; paintIcons($('#pbCover')); paintIcons($('#npArt'));
     $('#pbTitle').textContent = $('#npTitle').textContent = titleOf(f);
+    $('#npSongVideo').hidden = !(f.kind === 'audio' && /youtube.com|youtu.be/.test(f.url || ''));
     $('#pbArtist').textContent = $('#npArtist').textContent = [f.artist, f.album].filter(Boolean).join(' · ');
     $('#npBg').style.backgroundImage = cover ? `url("${cover.replace(/"/g, '%22')}")` : 'none';
     $('#np').classList.toggle('is-video', f.kind === 'video');
@@ -359,5 +360,6 @@ window.player = (() => {
   }
 
   media.addEventListener('play', () => { const np = $('#np'); if (np.hidden && np.classList.contains('is-video')) { np.hidden = false; setPip(true); } });
-  return { playList, pause, collapse, open, get current() { const f = cur(); return f ? f.name : null; } };
+  const resume = at => { if (!cur()) return; if (at > 0) media.currentTime = at; toggle(); if (media.paused) toggle(); open(); };
+  return { playList, pause, collapse, open, resume, get current() { const f = cur(); return f ? f.name : null; }, get file() { return cur() || null; }, get time() { return media.currentTime || 0; }, get playing() { return !media.paused; } };
 })();

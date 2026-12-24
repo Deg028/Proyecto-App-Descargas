@@ -4,6 +4,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 // Dentro de la app del teléfono (Tonea del PC en la app Expo/APK): la app ya reserva el sitio de las barras del sistema.
 if (window.ReactNativeWebView) document.documentElement.classList.add('in-app');
+// En el teléfono, Inicio es solo el logo y la búsqueda (ver «Inicio minimalista» más abajo).
+const heroMode = document.documentElement.classList.contains('on-phone') || matchMedia('(max-width: 760px)').matches;
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tonea.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('tonea.' + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
@@ -31,6 +33,11 @@ async function api(path, opts) {
 
 /* ============ iconos ============ */
 const ICONS = {
+  cc: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  tv: '<rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8M12 18v3"/>',
+  cinema: '<path d="M12 3l1.8 4.9L19 9.5l-4.1 3.3L16.3 18 12 15.2 7.7 18l1.4-5.2L5 9.5l5.2-1.6z"/>',
+  chat2: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.2-1.7-.4-1 .3-2.3 1.6-2.3H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   clipboard: '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>',
@@ -130,11 +137,11 @@ function renderThemeSheet() {
     </button>`).join('');
   paintIcons($('#sheetTheme'));
 }
-const SHEETS = { theme: ['#sheetTheme', '#btnCloseTheme', '#btnTheme'], account: ['#sheetAccount', '#btnCloseAccount', '#btnAccount'], share: ['#sheetShare', '#btnCloseShare', '#btnShare'] };
+const SHEETS = { theme: ['#sheetTheme', '#btnCloseTheme', '#btnTheme'], account: ['#sheetAccount', '#btnCloseAccount', '#btnAccount'], share: ['#sheetShare', '#btnCloseShare', '#btnShare'], grab: ['#sheetGrab', '#btnCloseGrab', '#inpSearch'] };
 function openSheet(which, open) {
   for (const k of Object.keys(SHEETS)) $(SHEETS[k][0]).hidden = !(open && k === which);
   $('#overlay').hidden = !open;
-  if (open) { if (which === 'theme') renderThemeSheet(); else if (which === 'share') renderShare(); else { renderAccount(); loadPhone(); } $(SHEETS[which][1]).focus(); }
+  if (open) { if (which === 'theme') renderThemeSheet(); else if (which === 'share') renderShare(); else if (which === 'grab') renderGrab(); else { renderAccount(); loadPhone(); } $(SHEETS[which][1]).focus(); }
   else $(SHEETS[which || 'theme'][2]).focus();
 }
 const closeSheets = () => { const k = Object.keys(SHEETS).find(k => !$(SHEETS[k][0]).hidden); if (k) openSheet(k, false); };
@@ -237,6 +244,8 @@ function show(view) {
   if (view === 'watch' && currentView !== 'watch') state.from = currentView;
   if (['album', 'artist'].includes(view) && currentView !== view) state.back = currentView;
   currentView = view;
+  document.body.classList.toggle('at-home', view === 'home');
+  if (view === 'explore') exploreResults(false);
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   if (view === 'watch') exitPip();
   else if (prev === 'watch') { if (wMode !== 'none' && W.playing()) enterPip(); else stopWatch(); }
@@ -259,7 +268,7 @@ function setWide(on) {
   $('#btnMenu').setAttribute('aria-expanded', on); $('#btnMenu').setAttribute('aria-label', on ? 'Ocultar los nombres del menú' : 'Mostrar los nombres del menú');
 }
 
-const state = { info: null, kind: 'video', vf: 'mp4', vq: 720, af: 'mp3', aq: 192, filter: 'all', hist: 'history', files: [], jobs: [], from: 'home' };
+const state = { info: null, kind: 'video', vf: 'mp4', vq: 720, af: 'mp3', aq: 192, filter: store.get('libSection', 'audio'), hist: 'history', files: [], jobs: [], from: 'home' };
 
 /* ============ tarjetas de video (inicio, búsqueda, historial) ============ */
 const lists = { feed: [], search: [], related: [], hist: [] };
@@ -403,23 +412,32 @@ function markFeed(key, title, sub) {
 }
 async function loadFeed(key, q, title, sub) {
   markFeed(key, title, sub); $('#feed').innerHTML = loading;
-  // En Tendencias se pide a la vez lo nuevo de tus canales («para ti») y se pone delante de lo general.
+  // En Tendencias va primero lo tuyo: tu inicio de YouTube (con sesión), lo nuevo de tus suscripciones o de tus
+  // canales y artistas. Si hay algo tuyo, solo eso (sin los videos genéricos de invitado).
   const mine = key === 'trend' ? loadForYou() : null;
-  let general = [];
+  const generalP = api('/api/search?q=' + encodeURIComponent(q)).then(r => r.results);
+  generalP.catch(() => {});
+  if (mine) {
+    const fy = await mine;
+    if (feedKey !== key) return;
+    if (fy && fy.results.length) {
+      $('#feedError').hidden = true;
+      $('#feedTitle').textContent = fy.source === 'youtube' ? 'Para ti' : 'Tendencias para ti';
+      $('#feedSub').textContent = fy.source === 'youtube' ? 'Tu inicio de YouTube, con tu cuenta' : fy.source === 'google' ? 'Lo nuevo de tus suscripciones de YouTube, en el orden de tu cuenta' : 'Lo nuevo de los canales que sigues y de los artistas de tu biblioteca';
+      lists.feedHist = fy.history || [];
+      const hist = lists.feedHist.length ? `<div class="feed-hist"><h2 class="sub-title">Seguir viendo</h2><div class="shelf">${lists.feedHist.map((r, i) => `
+        <button class="acard hcard" data-watch="feedHist:${i}"><span class="acover wide">${coverImg(r.thumbnail, { vid: r.id })}${r.duration ? `<span class="vdur">${fmtDur(r.duration)}</span>` : ''}</span><span class="t">${esc(r.title)}</span><span class="m">${esc(r.channel || '')}</span></button>`).join('')}</div></div>` : '';
+      $('#feed').innerHTML = hist + cards('feed', fy.results);
+      paintIcons($('#feed'));
+      return;
+    }
+  }
   try {
-    general = (await api('/api/search?q=' + encodeURIComponent(q))).results;
+    const general = await generalP;
     if (feedKey !== key) return;
     $('#feed').innerHTML = general.length ? cards('feed', general) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
     paintIcons($('#feed'));
   } catch (e) { if (feedKey !== key) return; $('#feed').innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
-  const fy = mine && await mine;
-  if (!fy || !fy.results.length || feedKey !== key) return;
-  const ids = new Set(fy.results.map(r => r.id));
-  $('#feedError').hidden = true;
-  $('#feedTitle').textContent = 'Tendencias para ti';
-  $('#feedSub').textContent = fy.source === 'google' ? 'Lo nuevo de tus suscripciones de YouTube, en el orden de tu cuenta' : 'Lo nuevo de los canales que sigues y de los artistas de tu biblioteca';
-  $('#feed').innerHTML = cards('feed', [...fy.results, ...general.filter(r => !ids.has(r.id))]);
-  paintIcons($('#feed'));
 }
 // Fuentes de «para ti»: los canales que sigues en Tonea, los artistas con más canciones en tu biblioteca y (en el
 // servidor) tus suscripciones de YouTube si el perfil tiene Google vinculado con permiso.
@@ -429,7 +447,7 @@ async function loadForYou() {
   const count = {};
   for (const f of state.files) if (f.kind === 'audio') for (const a of String(f.artist || '').split(/\s*,\s*/)) { const n = a.replace(/\s*-\s*topic$/i, '').trim(); if (n) count[n] = (count[n] || 0) + 1; }
   const artists = Object.entries(count).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 8);
-  if (!subs.length && !artists.length && !(account.user && account.user.youtube)) return null;
+  if (!subs.length && !artists.length && !(account.user && (account.user.youtube || account.user.ytm))) return null;
   try { return await api('/api/foryou', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subs, artists }) }); } catch { return null; }
 }
 function renderCats() {
@@ -503,13 +521,40 @@ const artistCards = (name, items) => { lists[name] = items; return items.map((a,
     <span class="t">${esc(a.name)}</span>${a.subscribers ? `<span class="m">${esc(a.subscribers)}</span>` : ''}</button>`).join(''); };
 const songToWatch = s => ({ url: s.url, id: s.id, title: s.title, channel: artistsOf(s), channelUrl: s.channelUrl || '', thumbnail: s.thumbnail, duration: s.duration });
 
-async function loadMusicHome() {
-  markFeed('music', 'Novedades de YouTube Music');
-  const box = $('#musicHome'); box.innerHTML = loading;
+// Tarjetas de tu página de inicio de YouTube Music: canciones y videos (se abren para ver o descargar), álbumes y
+// listas o mixes (se abren como un álbum) y artistas.
+const ytmCards = (name, items) => { lists[name] = items; return items.map((x, i) => {
+  if (x.kind === 'artist') return `<button class="acard artist" data-artist="${name}:${i}"><span class="acover">${x.thumbnail ? `<img src="${esc(x.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ic('user')}</span><span class="t">${esc(x.name)}</span></button>`;
+  const list = x.kind === 'album' || x.kind === 'playlist', sub = list ? x.artist : artistsOf(x);
+  return `<button class="acard" ${list ? 'data-album' : 'data-song'}="${name}:${i}"><span class="acover">${coverImg(x.thumbnail, list ? {} : { vid: x.id, title: x.title, artist: (x.artists || [])[0] })}</span>
+    <span class="t">${esc(x.title)}</span>${sub ? `<span class="m">${esc(sub)}</span>` : ''}</button>`;
+}).join(''); };
+// Sin sesión de YouTube Music: en la app del teléfono se ofrece iniciarla (la ventana de Google la abre la app).
+const canYtmLogin = () => document.documentElement.classList.contains('on-phone') && !!window.ReactNativeWebView;
+function ytmLoginBox() {
+  if (!canYtmLogin()) return '';
+  if (!account.user) return `<div class="ytm-login"><b>Tus recomendaciones de YouTube Music</b><p class="muted small">Abre tu perfil para iniciar sesión en YouTube Music y ver aquí tus mixes y selecciones.</p></div>`;
+  return `<div class="ytm-login"><b>Tus recomendaciones de YouTube Music</b><p class="muted small">Inicia sesión una vez y aquí aparecen tus «Selecciones rápidas», tus mixes y lo que escuchas, como en music.youtube.com. La sesión se guarda cifrada en este teléfono.</p><button class="btn primary" data-ytm="login">Iniciar sesión en YouTube Music</button></div>`;
+}
+// La app del teléfono llama a esto con la cookie de music.youtube.com cuando terminas de iniciar sesión.
+window.toneaYtmCookie = async cookie => {
   try {
-    const e = await api('/api/music/explore');
+    await api('/api/profiles/me/ytm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie }) });
+    toast('YouTube Music conectado'); await loadAccount(false);
+    if (feedKey === 'music') loadMusicHome();
+  } catch (e) { toast(e.message); }
+};
+async function loadMusicHome() {
+  markFeed('music', 'YouTube Music');
+  const box = $('#musicHome'); box.innerHTML = loading;
+  const mine = api('/api/music/home').catch(() => null);
+  try {
+    const e = await api('/api/music/explore'), h = await mine;
     if (feedKey !== 'music') return;
-    box.innerHTML =
+    const personal = h && h.sections && h.sections.length
+      ? h.sections.map((s, k) => `<h2 class="sub-title">${esc(s.title)}${s.strapline ? `<small class="muted"> · ${esc(s.strapline)}</small>` : ''}</h2><div class="shelf ytm-shelf">${ytmCards('ytm' + k, s.items)}</div>`).join('')
+      : h && h.login ? (h.error ? `<p class="error">${esc(h.error)}</p>` : '') : ytmLoginBox();
+    box.innerHTML = personal +
       (e.albums.length ? `<h2 class="sub-title">Álbumes y sencillos nuevos</h2><div class="agrid">${albumCards('mAlbums', e.albums)}</div>` : '') +
       (e.trending.length ? `<h2 class="sub-title">Canciones en tendencia</h2><div class="tracks cols">${songRows('mTrend', e.trending)}</div>` : '') +
       (e.videos.length ? `<h2 class="sub-title">Videos musicales nuevos</h2><div class="vgrid">${cards('mVideos', e.videos.map(songToWatch))}</div>` : '');
@@ -559,7 +604,7 @@ let searchSeq = 0, lastQuery = '';
 async function search(q, type) {
   type = type || state.stype || 'video'; state.stype = type; lastQuery = q;
   const seq = ++searchSeq, err = $('#searchError'), box = $('#searchResults'); err.hidden = true;
-  show('explore');
+  show('explore'); exploreResults(true);
   $('#searchTitle').textContent = 'Resultados para «' + q + '»'; $('#searchHint').hidden = true; $('#searchTabs').hidden = false;
   $$('#searchTabs .chip-btn').forEach(b => { const on = b.dataset.st === type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   box.className = type === 'video' ? 'vgrid' : type === 'song' ? 'tracks' : 'agrid';
@@ -662,8 +707,12 @@ function openWatch(r, from) {
   $('#btnWatchBack').hidden = state.from !== 'browser';
   const id = r.id && ytId(r.url) ? r.id : ytId(r.url);
   // proporción del video: mientras llega la de verdad, se adivina (Shorts verticales; temas «- Topic», carátula cuadrada)
-  setAspect(/\/shorts\//.test(r.url) ? 9 / 16 : / - (Topic|Tema)$/i.test(r.channel || '') ? 1 : 16 / 9, r.thumbnail);
-  if (id) playYouTube(id, r.duration); else showPoster(r.thumbnail, 'Cargando…');
+  setAspect(/\/shorts\/|tiktok\.com\/|instagram\.com\/reels?\//.test(r.url) || r.short ? 9 / 16 :/ - (Topic|Tema)$/i.test(r.channel || '') ? 1 : 16 / 9, r.thumbnail);
+  $('#wSongVideo').hidden = !r.fromSong;
+  const amb = r.thumbnail || (id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : '');
+  $('.watch-main').style.setProperty('--amb', amb ? 'url("' + String(amb).replace(/["\\]/g, '') + '")' : 'none');
+  closeWpMenu(); loadComments(id);
+  if (id) playYouTube(id, r.duration, r.start || 0); else showPoster(r.thumbnail, 'Cargando…');
   if (r.title) loadRelated(r);
   else $('#wRelated').innerHTML = '';
   if (r.title) saveHistory(r);
@@ -674,6 +723,8 @@ function openWatch(r, from) {
 function setAspect(ar, thumb) {
   const wp = $('#wp'), narrow = ar > 0 && ar < 1.7;
   wp.classList.toggle('narrow', narrow);
+  // Shorts, TikTok, Reels y demás videos verticales: el cuadro se vuelve vertical, como un short
+  wp.classList.toggle('short', ar > 0 && ar < 0.8);
   wp.style.setProperty('--ar', narrow ? String(ar) : '1.7778');
   wp.style.setProperty('--wpbg', narrow && thumb ? 'url("' + String(thumb).replace(/["\\]/g, '') + '")' : 'none');
 }
@@ -692,6 +743,7 @@ async function loadInfo(r) {
     if (!ytId(r.url) && !ytId(info.url)) info.stream ? playDirect(info.stream) : showPoster(info.thumbnail, info.hasVideo || info.heights.length ? 'Este sitio no permite verlo aquí. Descárgalo para verlo.' : '');
     else if (!ytId(r.url) && ytId(info.url)) playYouTube(ytId(info.url), info.duration);
     else directReady();
+    afterInfo(info, r);
     setChannel(info.channel, info.followers, info.channelUrl);
     $('#wLikes').textContent = info.likes ? fmtCount(info.likes) : 'Me gusta';
     const meta = [info.views ? fmtCount(info.views) + ' vistas' : '', fmtDate(info.uploadDate), info.site].filter(Boolean).join(' · ');
@@ -899,8 +951,29 @@ async function loadFiles() {
 const coverOf = f => (f.cover ? '/files/' + encodeURIComponent(f.cover) : f.thumbnail || '');
 // datos para el respaldo de la carátula de un archivo (miniatura del video y búsqueda en iTunes)
 const fileArt = f => ({ vid: ytId(f.url || ''), title: f.kind === 'audio' ? f.title || cleanName(f.name) : '', artist: String(f.artist || '').split(/\s*,\s*/)[0] });
-const libList = () => state.files.filter(f => state.filter === 'all' || f.kind === state.filter);
+// Biblioteca por apartados: la música (audio) por un lado y los videos según de dónde vienen (YouTube, Shorts,
+// TikTok, Instagram, Facebook u otros), sin mezclarse.
+const LIB_SECTIONS = [['audio', 'Música'], ['youtube', 'YouTube'], ['shorts', 'Shorts'], ['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['other', 'Otros videos']];
+function libSection(f) {
+  if (f.kind === 'audio') return 'audio';
+  const u = String(f.url || '').toLowerCase();
+  if (/youtube\.com\/shorts\//.test(u)) return 'shorts';
+  if (/(youtube\.com|youtu\.be)\//.test(u)) return 'youtube';
+  if (/tiktok\.com\//.test(u)) return 'tiktok';
+  if (/instagram\.com\//.test(u)) return 'instagram';
+  if (/(facebook\.com|fb\.watch|fb\.com)\//.test(u)) return 'facebook';
+  return 'other';
+}
+const libList = () => state.files.filter(f => libSection(f) === state.filter);
+function renderLibFilters() {
+  const count = {};
+  for (const f of state.files) { const s = libSection(f); count[s] = (count[s] || 0) + 1; }
+  if (!LIB_SECTIONS.some(([k]) => k === state.filter) || (!count[state.filter] && state.files.length)) state.filter = (LIB_SECTIONS.find(([k]) => count[k]) || ['audio'])[0];
+  $('#libFilters').innerHTML = LIB_SECTIONS.filter(([k]) => count[k] || k === state.filter).map(([k, n]) =>
+    `<button class="chip-btn ${k === state.filter ? 'on' : ''}" data-f="${k}" aria-pressed="${k === state.filter}">${n}<span class="cnt">${count[k] || 0}</span></button>`).join('');
+}
 function renderFiles() {
+  renderLibFilters();
   const all = state.files, list = libList();
   $('#libEmpty').hidden = all.length > 0;
   $('#libInfo').textContent = all.length ? `${all.length} archivo${all.length === 1 ? '' : 's'} · ${fmtSize(all.reduce((s, f) => s + f.size, 0))}` : '';
@@ -938,14 +1011,17 @@ function wState(msg) { const e = $('#wpState'); e.hidden = !msg; e.innerHTML = m
 // Dos formas de ver el video con los mismos controles: el reproductor de YouTube incrustado, o el enlace directo
 // (yt-dlp) en un <video> propio cuando YouTube no deja verlo incrustado, se atasca o pone anuncios.
 let wMode = 'none', wWatchdog = 0, wFellBack = false;   // 'yt' | 'direct' | 'none'
+// calidad elegida (vista directa unida con ffmpeg: el video empieza en wOff), repetir, subtítulos y modo cine
+let wMux = null, wOff = 0, wSeekTo = -1, muxT = 0;
+let wLoop = store.get('w.loop', false), wCC = store.get('w.cc', ''), wCine = store.get('w.cine', false), wQ = store.get('w.q', 'auto');
 const wv2 = $('#wpVideo');
 const W = {
   playing: () => (wMode === 'direct' ? !wv2.paused && !wv2.ended : wMode === 'yt' && yt && yt.getPlayerState && yt.getPlayerState() === 1),
-  time: () => (wMode === 'direct' ? wv2.currentTime : wMode === 'yt' && yt && yt.getCurrentTime ? yt.getCurrentTime() : 0),
-  dur: () => (wMode === 'direct' ? wv2.duration || 0 : wMode === 'yt' && yt && yt.getDuration ? yt.getDuration() : 0),
+  time: () => (wMode === 'direct' ? (wMux ? (wSeekTo >= 0 ? wSeekTo : wOff + wv2.currentTime) : wv2.currentTime) : wMode === 'yt' && yt && yt.getCurrentTime ? yt.getCurrentTime() : 0),
+  dur: () => (wMode === 'direct' ? (wMux ? (state.info && state.info.duration) || 0 : wv2.duration || 0) : wMode === 'yt' && yt && yt.getDuration ? yt.getDuration() : 0),
   play: () => { if (window.player) player.pause(); wMode === 'direct' ? wv2.play().catch(() => {}) : wMode === 'yt' && yt && yt.playVideo(); },
   pause: () => { if (wMode === 'direct') wv2.pause(); else if (yt && yt.pauseVideo) try { yt.pauseVideo(); } catch { /* aún cargando */ } },
-  seek: t => { wMode === 'direct' ? (wv2.currentTime = t) : wMode === 'yt' && yt && yt.seekTo(t, true); },
+  seek: t => { wMode === 'direct' ? (wMux ? muxSeek(t) : (wv2.currentTime = t)) : wMode === 'yt' && yt && yt.seekTo(t, true); },
   muted: () => (wMode === 'direct' ? wv2.muted : !!(yt && yt.isMuted && yt.isMuted())),
   setMuted: m => { wv2.muted = m; if (yt && yt.mute) m ? yt.mute() : yt.unMute(); },
   setVolume: v => { wv2.volume = v / 100; if (yt && yt.setVolume) yt.setVolume(v); }
@@ -968,6 +1044,7 @@ function wMuteIcon() { const b = $('#wpMute'); b.innerHTML = ic(W.muted() ? 'mut
 function wReset() {   // deja el cuadro listo para mostrar otro video
   clearTimeout(wWatchdog); if (yt && yt.stopVideo) try { yt.stopVideo(); } catch { /* aún cargando */ }
   wv2.pause(); wv2.removeAttribute('src'); wv2.load(); wv2.hidden = true;
+  wMux = null; wOff = 0; wSeekTo = -1; clearTimeout(muxT); clearTracks(); paintQ();
   $('#wp').classList.remove('poster', 'direct'); $('#ytHost').hidden = true; $('#wpPoster').hidden = true; wFellBack = false;
 }
 // sin vista previa posible: se muestra la miniatura y un aviso
@@ -1008,7 +1085,7 @@ function armWatchdog(id) {
   clearTimeout(wWatchdog);
   wWatchdog = setTimeout(() => { if (wVid === id && wMode === 'yt' && !(W.playing() && W.time() > 0.3)) fallBack('stall'); }, 9000);
 }
-async function playYouTube(id, duration) {
+async function playYouTube(id, duration, start = 0) {
   if (window.player) player.pause();   // no dos cosas sonando a la vez
   if (wVid === id && wMode !== 'none') { W.play(); return; }   // el mismo video otra vez: sigue donde iba
   wReset(); wVid = id; wMode = 'yt';
@@ -1018,13 +1095,19 @@ async function playYouTube(id, duration) {
   try { await loadYT(); } catch (e) { return fallBack('error'); }   // sin la API de YouTube: vista directa
   if (wVid !== id) return;
   armWatchdog(id);
-  if (yt && yt.loadVideoById) { $('#ytHost').hidden = false; yt.loadVideoById(id); return; }
+  ccDone = '';
+  if (yt && yt.loadVideoById) { $('#ytHost').hidden = false; yt.loadVideoById(start > 1 ? { videoId: id, startSeconds: start } : id); return; }
   yt = new YT.Player('ytHost', {
     videoId: id, width: '100%', height: '100%',
-    playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3, autoplay: 1, origin: location.origin },
+    playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3, autoplay: 1, origin: location.origin, ...(start > 1 ? { start: Math.floor(start) } : {}) },
     events: {
       onReady: e => { e.target.setVolume(+$('#wpVol').value); if (wMode === 'yt') wState(''); wTimer = setInterval(wPaint, 250); wIcon(); },
-      onStateChange: e => { if (wMode !== 'yt') { if (e.data === 1) yt.stopVideo(); return; } wState(e.data === 3 ? '<span class="spin"></span>' : ''); wIcon(); },
+      onStateChange: e => {
+        if (wMode !== 'yt') { if (e.data === 1) yt.stopVideo(); return; }
+        wState(e.data === 3 ? '<span class="spin"></span>' : ''); wIcon();
+        if (e.data === 0 && wLoop) { yt.seekTo(0, true); yt.playVideo(); }   // repetir
+        if (e.data === 1 && wCC && ccDone !== wVid) applyCC();            // los subtítulos se ponen al empezar a sonar
+      },
       onError: () => fallBack('error')
     }
   });
@@ -1035,6 +1118,175 @@ function directReady() {
   wFellBack = false;
   if (wPendingReason === 'error' || !(W.playing() && W.time() > 0.3)) fallBack(wPendingReason);   // si entretanto arrancó, se queda con YouTube
 }
+/* ---- calidad, subtítulos, repetir, modo cine y TV ---- */
+let ccDone = '';
+function afterInfo(info, r) {
+  if (wMode === 'direct' && !wMux) addTracks();
+  if (!$('#wpMenu').hidden) renderWpMenu();
+  const qs = (info.mux && info.mux.heights) || [];
+  if (wQ === 'auto' || !qs.length || wMux) return;
+  // la calidad que elegiste la última vez (o la más cercana por debajo)
+  const q = qs.filter(h => h <= +wQ).pop() || qs[0];
+  playMux(q, Math.max(W.time(), r.start || 0));
+}
+function paintQ() { const b = $('#wpQ'); if (b) b.textContent = wMux ? (wMux.q >= 720 ? 'HD' : wMux.q + '') : ''; }
+function playMux(q, t) {
+  const m = state.info && state.info.mux;
+  if (!m) return;
+  if (window.player) player.pause();
+  const vol = +$('#wpVol').value;
+  wReset(); wMode = 'direct'; wMux = { key: m.key, q }; wOff = Math.max(0, Math.floor(t || 0)); wVid = 'mux:' + m.key + ':' + q;
+  $('#wp').classList.add('direct'); wv2.hidden = false; wv2.volume = vol / 100;
+  wv2.src = '/api/mux/' + m.key + '?h=' + q + '&t=' + wOff;
+  addTracks(); paintQ();
+  wState('<span class="spin"></span>Cargando ' + q + 'p…');
+  W.play();
+}
+// Con una calidad elegida, buscar es pedir el video desde ese segundo; los toques seguidos se juntan en una sola petición.
+function muxSeek(t) {
+  const d = W.dur();
+  wSeekTo = Math.max(0, Math.min(t, d ? d - 1 : t));
+  clearTimeout(muxT);
+  muxT = setTimeout(() => { if (wMux) playMux(wMux.q, wSeekTo); }, 400);
+}
+function setQuality(q) {
+  wQ = q; store.set('w.q', q); closeWpMenu();
+  const t = W.time(), info = state.info || {}, id = ytId((wCur && wCur.url) || '') || ytId(info.url || '');
+  if (q !== 'auto') return playMux(+q, t);
+  if (!wMux) return;
+  if (id) { wReset(); wVid = ''; playYouTube(id, info.duration, t); }
+  else if (info.stream) playDirect(info.stream, '', t);
+}
+wv2.addEventListener('ended', () => { if (wLoop && wMux) playMux(wMux.q, 0); });
+wv2.addEventListener('playing', () => { wSeekTo = -1; });
+
+// subtítulos: en la vista directa, pistas <track> con los de yt-dlp; en el reproductor de YouTube, los suyos
+function clearTracks() { wv2.querySelectorAll('track').forEach(t => t.remove()); }
+function addTracks() {
+  clearTracks();
+  for (const c of (state.info && state.info.captions) || []) {
+    const t = document.createElement('track');
+    t.kind = 'subtitles'; t.label = c.name; t.srclang = c.lang; t.src = c.url;
+    wv2.appendChild(t);
+  }
+  applyCC();
+}
+function ccPick(langs) {   // el idioma elegido; si no está, español; si no, el primero
+  const want = wCC || 'es';
+  return langs.find(l => l === want) || langs.find(l => l.startsWith(want.slice(0, 2))) || langs.find(l => l.startsWith('es')) || langs[0] || '';
+}
+function applyCC() {
+  $('#wpCC').classList.toggle('on', !!wCC); $('#wpCC').setAttribute('aria-pressed', !!wCC);
+  if (wMode === 'direct') {
+    const tracks = [...wv2.textTracks], lang = ccPick(tracks.map(t => t.language));
+    tracks.forEach(t => { t.mode = wCC && t.language === lang ? 'showing' : 'disabled'; });
+    return;
+  }
+  if (wMode !== 'yt' || !yt || !yt.loadModule) return;
+  try {
+    if (!wCC) { yt.unloadModule('captions'); yt.unloadModule('cc'); ccDone = ''; return; }
+    yt.loadModule('captions'); ccDone = wVid;
+    setTimeout(() => {
+      try {
+        const list = (yt.getOption('captions', 'tracklist') || []).map(t => t.languageCode);
+        yt.setOption('captions', 'track', { languageCode: ccPick(list.length ? list : [wCC || 'es']) });
+      } catch { /* sin subtítulos */ }
+    }, 700);
+  } catch { /* el reproductor aún carga */ }
+}
+function setCC(lang) {
+  wCC = lang; store.set('w.cc', lang); if (lang) store.set('w.ccLang', lang);
+  applyCC(); if (!$('#wpMenu').hidden) renderWpMenu();
+  toast(lang ? 'Subtítulos activados' : 'Subtítulos desactivados');
+}
+$('#wpCC').addEventListener('click', () => setCC(wCC ? '' : store.get('w.ccLang', 'es')));
+
+// repetir el video
+function paintLoop() { $('#wpLoop').classList.toggle('on', wLoop); $('#wpLoop').setAttribute('aria-pressed', wLoop); wv2.loop = wLoop && !wMux; }
+$('#wpLoop').addEventListener('click', () => { wLoop = !wLoop; store.set('w.loop', wLoop); paintLoop(); toast(wLoop ? 'Repetir el video: activado' : 'Repetir el video: desactivado'); });
+
+// modo cine: colores y contraste más vivos y la luz del video alrededor (como el modo ambiente de YouTube)
+function paintCine() { $('#wp').classList.toggle('cine', wCine); $('.watch-main').classList.toggle('cine', wCine); }
+function setCine(on) { wCine = on; store.set('w.cine', on); paintCine(); }
+
+// menú de calidad, subtítulos y modo cine
+function renderWpMenu() {
+  const info = state.info || {}, qs = (info.mux && info.mux.heights) || [], caps = info.captions || [];
+  const cur = wMux ? String(wMux.q) : 'auto', ccNow = wCC ? ccPick(caps.map(c => c.lang)) : '';
+  $('#wpMenu').innerHTML =
+    '<div class="wm-sec"><span class="wm-label">Calidad</span><div class="wm-chips">' +
+      ['auto', ...qs.slice().reverse()].map(q => '<button class="chip-btn ' + (String(q) === cur ? 'on' : '') + '" data-wq="' + q + '">' + (q === 'auto' ? 'Auto' : q + 'p' + (q >= 720 ? ' HD' : '')) + '</button>').join('') +
+    '</div>' + (!state.info ? '<p class="muted small">Leyendo las calidades…</p>' : !qs.length ? '<p class="muted small">Este video no trae otras calidades.</p>' : '') + '</div>' +
+    '<div class="wm-sec"><span class="wm-label">Subtítulos</span><div class="wm-chips"><button class="chip-btn ' + (!wCC ? 'on' : '') + '" data-wcc="">Desactivados</button>' +
+      (caps.length ? caps : [{ lang: 'es', name: 'Español' }]).map(c => '<button class="chip-btn ' + (wCC && ccNow === c.lang ? 'on' : '') + '" data-wcc="' + esc(c.lang) + '">' + esc(c.name) + '</button>').join('') +
+    '</div></div>' +
+    '<div class="wm-sec"><label class="wm-switch"><input type="checkbox" id="wmCine"' + (wCine ? ' checked' : '') + '><span><b>Modo cine</b><small class="muted">Colores y contraste más vivos, con la luz del video alrededor</small></span></label></div>';
+}
+function closeWpMenu() { $('#wpMenu').hidden = true; $('#wpSet').setAttribute('aria-expanded', 'false'); }
+$('#wpSet').addEventListener('click', e => {
+  e.stopPropagation();
+  if (!$('#wpMenu').hidden) return closeWpMenu();
+  renderWpMenu(); $('#wpMenu').hidden = false; $('#wpSet').setAttribute('aria-expanded', 'true');
+});
+$('#wpMenu').addEventListener('click', e => {
+  e.stopPropagation();
+  const q = e.target.closest('[data-wq]'), c = e.target.closest('[data-wcc]');
+  if (q) return setQuality(q.dataset.wq === 'auto' ? 'auto' : +q.dataset.wq);
+  if (c) return setCC(c.dataset.wcc);
+});
+$('#wpMenu').addEventListener('change', e => { if (e.target.id === 'wmCine') setCine(e.target.checked); });
+
+// ver en el TV: en el teléfono, duplicar la pantalla o abrir el video en la app de YouTube (que tiene Chromecast)
+$('#wpTv').addEventListener('click', () => {
+  const info = state.info || {}, id = ytId((wCur && wCur.url) || '') || ytId(info.url || ''), t = Math.floor(W.time());
+  const url = id ? 'https://www.youtube.com/watch?v=' + id + (t > 2 ? '&t=' + t + 's' : '') : (wCur && wCur.url) || '';
+  if (window.ReactNativeWebView) { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'cast', url, title: $('#wTitle').textContent })); return; }
+  if (wMode === 'direct' && wv2.remote && wv2.remote.prompt) return wv2.remote.prompt().catch(() => window.open(url, '_blank', 'noopener'));
+  window.open(url, '_blank', 'noopener');
+});
+paintLoop(); paintCine();
+
+/* ---- comentarios de YouTube ---- */
+let cmTok = 0;
+function resetComments() { $('#wComments').hidden = true; $('#wComments').classList.remove('open'); $('#cmHead').setAttribute('aria-expanded', 'false'); $('#cmList').innerHTML = ''; $('#cmCount').textContent = ''; }
+async function loadComments(id) {
+  const tok = ++cmTok;
+  resetComments();
+  if (!id) return;
+  try {
+    const c = await api('/api/comments/' + id);
+    if (tok !== cmTok) return;
+    $('#wComments').hidden = false;
+    if (c.disabled || !c.items.length) { $('#cmCount').textContent = 'Desactivados'; $('#cmList').innerHTML = '<p class="muted small">Los comentarios de este video están desactivados.</p>'; return; }
+    $('#cmCount').textContent = c.count;
+    $('#cmList').innerHTML = c.items.map(x => '<div class="cm">' +
+      (x.avatar ? '<img class="cm-av" src="' + esc(x.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cm-av"></span>') +
+      '<div class="cm-body"><div class="cm-meta"><b>' + esc(x.author) + '</b>' + (x.owner ? '<span class="cm-badge">Autor</span>' : '') + (x.pinned ? '<span class="cm-badge">Fijado</span>' : '') + '<span class="muted">' + esc(x.time) + '</span></div>' +
+      '<p class="cm-text">' + linkify(x.text) + '</p>' +
+      '<div class="cm-foot muted small">' + (x.likes ? '<span>' + ic('thumb') + esc(x.likes) + '</span>' : '') + (x.replies && x.replies !== '0' ? '<span>' + esc(x.replies) + ' respuestas</span>' : '') + '</div></div></div>').join('');
+    paintIcons($('#cmList'));
+  } catch { if (tok === cmTok) resetComments(); }
+}
+$('#cmHead').addEventListener('click', () => {
+  const open = !$('#wComments').classList.contains('open');
+  $('#wComments').classList.toggle('open', open); $('#cmHead').setAttribute('aria-expanded', open);
+});
+
+/* ---- Canción | Video: pasar entre una canción de la biblioteca y su video, en el mismo punto ---- */
+$('#npSongVideo').addEventListener('click', e => {
+  const b = e.target.closest('[data-sv]'), f = window.player && player.file;
+  if (!b || b.dataset.sv !== 'video' || !f || !f.url) return;
+  const t = player.time; player.pause(); player.collapse();
+  openWatch({ url: f.url, title: f.title || cleanName(f.name), channel: f.artist || '', thumbnail: coverOf(f), duration: f.duration || 0, start: t, fromSong: f.name }, currentView === 'watch' ? 'library' : currentView);
+});
+$('#wSongVideo').addEventListener('click', e => {
+  const b = e.target.closest('[data-sv]'), name = wCur && wCur.fromSong;
+  if (!b || b.dataset.sv !== 'song' || !name) return;
+  const t = W.time(); W.pause();
+  show(state.from && state.from !== 'watch' ? state.from : 'library');
+  if (player.current === name) player.resume(t); else { play(name); setTimeout(() => player.resume(t), 300); }
+});
+
 // Pausa el video de la página de video (p. ej. al poner música de la biblioteca) y cierra su ventanilla.
 function stopWatch() { clearTimeout(wWatchdog); W.pause(); exitPip(); }
 
@@ -1063,7 +1315,23 @@ $('#wp').addEventListener('keydown', e => {
   e.preventDefault(); wPaint();
 });
 $('#wpPlay').addEventListener('click', () => { if (wMode === 'none') return; W.playing() ? W.pause() : W.play(); setTimeout(wIcon, 300); });
-$('#wpShield').addEventListener('click', () => (pip ? show('watch') : $('#wpPlay').click()));
+let tapSum = 0, tapSide = '', tapTimer = 0;
+$('#wpShield').addEventListener('click', e => {
+  if (pip) return show('watch');
+  if (!$('#wpMenu').hidden) return closeWpMenu();
+  if (wMode === 'none') return;
+  const r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+  const side = !e.detail ? '' : x < 0.35 ? 'L' : x > 0.65 ? 'R' : '';   // con el teclado (sin coordenadas), reproducir o pausar
+  if (!side) return $('#wpPlay').click();
+  tapSum = tapSide === side ? tapSum + 5 : 5; tapSide = side;
+  const d = W.dur();
+  W.seek(Math.max(0, Math.min(W.time() + (side === 'R' ? 5 : -5), d ? d - 0.5 : 1e9))); wPaint();
+  const el = $(side === 'R' ? '#wpTapR' : '#wpTapL');
+  el.querySelector('span').textContent = (side === 'R' ? '+' : '−') + tapSum + ' s';
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { tapSum = 0; tapSide = ''; $('#wpTapL').classList.remove('on'); $('#wpTapR').classList.remove('on'); }, 900);
+});
 $('#wpSeek').addEventListener('input', e => { if (wMode !== 'none' && wDur) { W.seek(e.target.value / 1000 * wDur); wPaint(); } });
 $('#wpVol').addEventListener('input', e => { W.setVolume(+e.target.value); if (+e.target.value) W.setMuted(false); wMuteIcon(); });
 $('#wpMute').addEventListener('click', () => { W.setMuted(!W.muted()); wMuteIcon(); });
@@ -1182,7 +1450,7 @@ let phoneTimer = 0;
 const SEC_EV = {
   'pin-incorrecto': ['PIN incorrecto', 'bad'], 'bloqueo-perfil': ['Perfil bloqueado por intentos', 'bad'], 'bloqueo-dispositivo': ['Dispositivo bloqueado por intentos', 'bad'],
   'clave-incorrecta': ['Clave de acceso incorrecta', 'bad'], 'bloqueo-clave': ['Dispositivo bloqueado (clave)', 'bad'], 'origen-bloqueado': ['Petición de otra web bloqueada', 'bad'],
-  'dispositivo-nuevo': ['Dispositivo nuevo con la clave', ''], 'entrada': ['Entrada en un perfil', ''], 'pin-cambiado': ['PIN cambiado', ''], 'perfil-borrado': ['Perfil borrado', ''],
+  'dispositivo-nuevo': ['Dispositivo nuevo con la clave', ''], 'ytm-conectado': ['YouTube Music conectado', ''], 'entrada': ['Entrada en un perfil', ''], 'pin-cambiado': ['PIN cambiado', ''], 'perfil-borrado': ['Perfil borrado', ''],
   'sesiones-cerradas': ['Sesiones cerradas', ''], 'clave-cambiada': ['Clave de acceso cambiada', '']
 };
 const VIA = { internet: 'por Internet', wifi: 'por Wi-Fi', pc: 'en el PC' };
@@ -1228,7 +1496,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.go) return show(t.dataset.go);
   if (t.dataset.view) return show(t.dataset.view);
   if (t.dataset.watch) { const [name, i] = t.dataset.watch.split(':'), r = lists[name][+i]; if (r) return openWatch(r, currentView === 'watch' ? undefined : currentView); }
-  if (t.dataset.feed) { if (currentView !== 'home') show('home'); return runFeed(t.dataset.feed); }
+  if (t.dataset.feed) { if (currentView !== feedView()) show(feedView()); return runFeed(t.dataset.feed); }
   if (t.dataset.asearch) { inp.value = t.dataset.asearch; $('#btnClear').hidden = false; return search(t.dataset.asearch, 'song'); }
   const item = attr => { const [name, i] = t.dataset[attr].split(':'); return (lists[name] || [])[+i]; };
   // descarga rápida del audio de un video del inicio
@@ -1238,6 +1506,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.song) { const s = item('song'); if (s) return openWatch(songToWatch(s), currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.qdl) { const s = item('qdl'); if (s) return quickAudio([s]); }
   if (t.dataset.album) { const a = item('album'); if (a) return openAlbum(a.id); }
+  if (t.dataset.ytm === 'login' && canYtmLogin()) return window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ytm-login' }));
   if (t.dataset.artist) { const a = item('artist'); if (a) return openArtist(a.id); }
   if (t.dataset.st) return lastQuery && search(lastQuery, t.dataset.st);
   if (t.dataset.alfmt) { state.af = t.dataset.alfmt; return renderAlbumFmt(); }
@@ -1245,7 +1514,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.fmt) { state[state.kind === 'video' ? 'vf' : 'af'] = t.dataset.fmt; return renderOptions(); }
   if (t.dataset.q) { state[state.kind === 'video' ? 'vq' : 'aq'] = Number(t.dataset.q); return renderOptions(); }
   if (t.dataset.theme) { theme.id = t.dataset.theme; applyTheme(); return renderThemeSheet(); }
-  if (t.dataset.f) { state.filter = t.dataset.f; $$('#libFilters .chip-btn').forEach(b => b.classList.toggle('on', b === t)); return renderFiles(); }
+  if (t.dataset.f) { state.filter = t.dataset.f; store.set('libSection', state.filter); return renderFiles(); }
   if (t.dataset.h) { state.hist = t.dataset.h; return renderHistory(); }
   const act = t.dataset.act;
   if (act === 'play') return t.dataset.i !== undefined ? player.playList(libList(), +t.dataset.i) : play(t.dataset.file);
@@ -1328,6 +1597,9 @@ sugBox.addEventListener('click', e => {
 });
 $('#btnClear').addEventListener('click', () => { inp.value = ''; $('#btnClear').hidden = true; inp.focus(); });
 $('#formSearch').addEventListener('submit', e => { e.preventDefault(); submitBar(inp.value); });
+// Inicio del teléfono: solo el logo y la búsqueda
+$('#heroSearch').addEventListener('submit', e => { e.preventDefault(); const v = $('#heroInp').value.trim(); if (!v) return; inp.value = v; $('#btnClear').hidden = false; $('#heroInp').blur(); submitBar(v); });
+$('#heroPaste').addEventListener('click', () => $('#btnPaste').click());
 $('#btnPaste').addEventListener('click', async () => {
   try {
     const txt = (await navigator.clipboard.readText()).trim();
@@ -1349,6 +1621,93 @@ async function checkClip() {
 }
 $('#pasteChip').addEventListener('click', () => { store.set('lastClip', clipUrl); $('#pasteChip').hidden = true; openWatch({ url: clipUrl }, 'home'); });
 addEventListener('focus', checkClip); document.addEventListener('visibilitychange', checkClip);
+
+/* ============ Descargar con Tonea (menú Compartir del teléfono) ============ */
+// La app de Android llama a window.toneaShared con lo compartido (texto con un enlace). Se elige video o audio y la
+// calidad, y se descarga en segundo plano (la app avisa con una notificación al terminar).
+let grab = null;
+window.toneaShared = text => {
+  const m = String(text || '').match(/https?:\/\/[^\s<>"']+/);
+  if (!m) return toast('No encontré un enlace en lo que compartiste.');
+  const url = m[0].replace(/[),.;!?]+$/, '');
+  grab = { url, info: null, error: '', kind: /music\.youtube\.com|soundcloud\.com/.test(url) ? 'audio' : 'video', q: store.get('grab.q', 720), aq: store.get('grab.aq', 192) };
+  openSheet('grab', true);
+  loadGrab(grab);
+};
+async function loadGrab(g) {
+  try {
+    const info = await api('/api/info?url=' + encodeURIComponent(g.url));
+    if (grab !== g) return;
+    g.info = info;
+    if (!info.heights.length && !info.hasVideo) g.kind = 'audio';
+    const hs = grabHeights(info);
+    if (hs.length && !hs.includes(g.q)) g.q = hs.filter(h => h <= g.q).pop() || hs[0];
+  } catch (e) { if (grab !== g) return; g.error = e.message; }
+  if (grab === g && !$('#sheetGrab').hidden) renderGrab();
+}
+const grabHeights = info => [...new Set(info.heights.map(h => [144, 240, 360, 480, 720, 1080, 1440].find(q => h <= q) || 1440))].filter(h => h >= 240);
+function renderGrab() {
+  const g = grab, box = $('#grabBody');
+  if (!g) { box.innerHTML = ''; return; }
+  const i = g.info, thumb = (i && i.thumbnail) || '';
+  const head = '<div class="share-prev">' + (thumb ? '<img src="' + esc(thumb) + '" alt="" referrerpolicy="no-referrer">' : '<span class="grab-ph">' + ic('link') + '</span>') +
+    '<span><b>' + esc((i && i.title) || 'Leyendo el enlace…') + '</b><small class="muted">' + esc((i && [i.channel, i.site].filter(Boolean).join(' · ')) || g.url) + '</small></span></div>';
+  if (g.error) { box.innerHTML = head + '<p class="error">' + esc(g.error) + '</p><button class="btn outline" data-grab="retry">Reintentar</button>'; paintIcons(box); return; }
+  if (!i) { box.innerHTML = head + '<p class="muted small"><span class="spin"></span>Leyendo formatos disponibles…</p>'; paintIcons(box); return; }
+  const hs = grabHeights(i), video = g.kind === 'video';
+  box.innerHTML = head +
+    (hs.length || i.hasVideo ? '<div class="segmented grab-kind" role="tablist" aria-label="Video o audio"><button role="tab" data-grab="video" class="' + (video ? 'on' : '') + '" aria-selected="' + video + '">Video</button><button role="tab" data-grab="audio" class="' + (!video ? 'on' : '') + '" aria-selected="' + !video + '">Audio (MP3)</button></div>' : '') +
+    '<span class="label">Calidad</span><div class="wm-chips">' +
+    (video ? (hs.length ? hs : [720]).map(h => '<button class="chip-btn ' + (h === g.q ? 'on' : '') + '" data-grabq="' + h + '">' + h + 'p' + (h >= 720 ? ' HD' : '') + '</button>').join('')
+           : [128, 192, 320].map(q => '<button class="chip-btn ' + (q === g.aq ? 'on' : '') + '" data-grabaq="' + q + '">' + q + ' kbps</button>').join('')) +
+    '</div><button class="btn primary grab-go" data-grab="go">' + ic('download') + 'Descargar ' + (video ? 'video' : 'MP3') + '</button>' +
+    '<button class="btn outline" data-grab="watch">Ver en Tonea</button>' +
+    '<p class="muted small">Se descarga en segundo plano: puedes volver a la otra app. Te avisamos con una notificación al terminar.</p>';
+  paintIcons(box);
+}
+$('#grabBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-grab], [data-grabq], [data-grabaq]'), g = grab;
+  if (!b || !g) return;
+  if (b.dataset.grabq) { g.q = +b.dataset.grabq; store.set('grab.q', g.q); return renderGrab(); }
+  if (b.dataset.grabaq) { g.aq = +b.dataset.grabaq; store.set('grab.aq', g.aq); return renderGrab(); }
+  const act = b.dataset.grab;
+  if (act === 'retry') { g.error = ''; renderGrab(); return loadGrab(g); }
+  if (act === 'video' || act === 'audio') { g.kind = act; return renderGrab(); }
+  if (act === 'watch') { openSheet('grab', false); return openWatch({ url: g.info.url || g.url, title: g.info.title, channel: g.info.channel, thumbnail: g.info.thumbnail, duration: g.info.duration }, currentView); }
+  if (act === 'go') {
+    const i = g.info, video = g.kind === 'video', o = dlOpts();
+    b.disabled = true;
+    try {
+      await api('/api/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        url: i.url || g.url, title: i.title, thumbnail: i.thumbnail, kind: g.kind, format: video ? 'mp4' : 'mp3', quality: video ? g.q : g.aq,
+        cover: o.cover, lyrics: o.lyrics, sponsor: false }) });
+      openSheet('grab', false); grab = null;
+      toast('Descargando en segundo plano: ' + (i.title || 'tu ' + (video ? 'video' : 'canción')));
+      loadJobs();
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'download-started' }));
+    } catch (err) { b.disabled = false; toast(err.message); }
+  }
+});
+
+/* ============ Inicio minimalista en el teléfono ============ */
+// En el teléfono, Inicio es solo el logo y la búsqueda; tus recomendaciones, las categorías y Música pasan a Explorar
+// (arriba, mientras no busques nada).
+const feedView = () => (heroMode ? 'explore' : 'home');
+function exploreResults(on) {
+  const box = $('#exploreFeed');
+  if (!heroMode || !box) return;
+  box.hidden = on;
+  $('#searchTitle').closest('.panel').hidden = !on;
+}
+if (heroMode) {
+  document.body.classList.add('hero', 'at-home');
+  $('#homeHero').hidden = false;
+  const box = document.createElement('div');
+  box.id = 'exploreFeed'; box.className = 'explore-feed';
+  for (const el of [$('#artistBox'), $('#cats'), $('#view-home > .hsec:not(#songsBox)'), $('#songsBox')]) if (el) box.appendChild(el);
+  $('#view-explore').prepend(box);
+  exploreResults(false);
+}
 
 /* ============ arranque ============ */
 $('#sitesGrid').innerHTML = SITES.map(([n, u]) => `<button class="site" data-open="${u}"><b>${n[0]}</b>${n}</button>`).join('');

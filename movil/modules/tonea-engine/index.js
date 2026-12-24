@@ -10,4 +10,11 @@ export const available = !!Native;
 export const start = folder => Native.start({ folder });
 export const hasAllFilesAccess = () => (Native ? Native.hasAllFilesAccess() : false);
 export const openAllFilesSettings = () => Native && Native.openAllFilesSettings();
+// Cookies que tienen las WebViews de la app para esa dirección (texto «a=1; b=2»; incluye las HttpOnly).
+export const cookies = url => (Native ? Native.cookies(url) : '');
+// Ajustes de Android para duplicar la pantalla en el TV.
+export const openCastSettings = () => (Native ? Native.openCastSettings() : false);
+// Lo compartido con «Descargar con Tonea»: takeShared() al abrir la app (una sola vez) y onShare(cb) con la app abierta.
+export const takeShared = () => (Native ? Native.takeShared() : '');
+export const onShare = cb => (Native && Native.addListener ? Native.addListener('onShare', e => cb(e && e.text)) : { remove() {} });
 export const status = () => (Native ? Native.status() : { started: false, error: 'Solo en Android' });

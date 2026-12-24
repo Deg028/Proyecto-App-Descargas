@@ -44,12 +44,25 @@ class ToneaEngineModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw IllegalStateException("Sin contexto de Android")
 
+  private fun sharedText(intent: Intent?): String? =
+    if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } else null
+
   private fun allFilesAccess() = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
 
   override fun definition() = ModuleDefinition {
     Name("ToneaEngine")
 
     Function("hasAllFilesAccess") { allFilesAccess() }
+
+    // «Descargar con Tonea» (menú Compartir): con la app ya abierta llega como evento; al abrirla, se lee una vez.
+    Events("onShare")
+    OnNewIntent { intent -> sharedText(intent)?.let { sendEvent("onShare", mapOf("text" to it)) } }
+    Function("takeShared") {
+      val act = appContext.currentActivity ?: return@Function ""
+      val text = sharedText(act.intent) ?: return@Function ""
+      act.intent = Intent(act.intent).apply { action = Intent.ACTION_MAIN; removeExtra(Intent.EXTRA_TEXT) }   // no se repite
+      text
+    }
 
     // Ajustes de Android → Acceso a todos los archivos → Tonea
     Function("openAllFilesSettings") {
@@ -62,6 +75,18 @@ class ToneaEngineModule : Module() {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       }
     }
+
+    // Duplicar la pantalla en el TV (Transmitir / Smart View / Miracast, según la marca del teléfono)
+    Function("openCastSettings") {
+      val ctx = context
+      val opciones = listOf(Settings.ACTION_CAST_SETTINGS, "android.settings.WIFI_DISPLAY_SETTINGS", Settings.ACTION_SETTINGS)
+      opciones.any { accion ->
+        try { ctx.startActivity(Intent(accion).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: Exception) { false }
+      }
+    }
+
+    // Cookies de una web en las WebViews de la app (para la sesión de YouTube Music que se inicia dentro de Tonea)
+    Function("cookies") { url: String -> android.webkit.CookieManager.getInstance().getCookie(url) ?: "" }
 
     Function("status") { mapOf("started" to started, "error" to error, "port" to PORT, "downloads" to downloads) }
 
@@ -152,6 +177,7 @@ class ToneaEngineModule : Module() {
       }, "tonea-node", 64L * 1024 * 1024).start()
       started = true
       startMediaScan(ctx, dl)
+      Descargas.vigilar(ctx, PORT)   // notificaciones de las descargas
     } catch (e: Throwable) {
       error = e.message ?: e.toString()
       Log.e(TAG, "No se pudo preparar el motor", e)

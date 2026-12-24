@@ -213,7 +213,7 @@ app.post('/api/auth/logout', (req, res) => {
 const COLORS = ['coral', 'violet', 'teal', 'amber', 'blue', 'green'];
 const songsIn = dir => { try { return fs.readdirSync(dir).filter(n => AUDIO_EXT.includes(path.extname(n).slice(1).toLowerCase())).length; } catch { return 0; } };
 const publicProfile = p => ({
-  id: p.id, name: p.name, color: p.color, locked: !!p.pin, pinLen: p.pin ? p.pin.len || 4 : 0, google: !!p.google, youtube: !!(p.google && p.google.yt), picture: pictureOf(p),
+  id: p.id, name: p.name, color: p.color, locked: !!p.pin, pinLen: p.pin ? p.pin.len || 4 : 0, google: !!p.google, youtube: !!(p.google && p.google.yt), ytm: !!p.ytm, picture: pictureOf(p),
   songs: songsIn(profileDir(p)),
   last: p.last && fs.existsSync(path.join(profileDir(p), p.last.file))
     ? { ...p.last, cover: fs.existsSync(sidecar(path.join(profileDir(p), p.last.file), '.jpg')) ? '/api/profiles/' + p.id + '/last-cover?v=' + (p.last.at || 0) : '' } : null
@@ -397,6 +397,35 @@ async function pollGoogle(handle) {
     l.status = 'done';
   } catch (e) { l.status = 'error'; l.error = e.message; }
 }
+// Sesión de YouTube Music del perfil: la cookie de music.youtube.com que la app del teléfono obtiene al iniciar sesión
+// ahí. Da acceso a tu cuenta, así que se guarda cifrada y solo sirve para pedir tu página de inicio y tus mixes.
+const ytmCookie = req => {
+  const u = getUser(req), p = u && profileById(u.id);
+  if (!p || !p.ytm) return '';
+  const v = S.unseal(p.ytm.enc);
+  if (!v || !v.cookie) { delete p.ytm; saveProfiles(); return ''; }
+  return v.cookie;
+};
+app.post('/api/profiles/me/ytm', async (req, res) => {
+  const u = getUser(req), p = u && profileById(u.id);
+  if (!p) return res.status(401).json({ error: 'Abre primero tu perfil.' });
+  const cookie = String((req.body || {}).cookie || '').replace(/[\r\n]/g, '').slice(0, 16384);
+  if (!/(^|;\s*)(__Secure-3PAPISID|SAPISID)=/.test(cookie)) return res.status(400).json({ error: 'No se recibió la sesión de YouTube Music. Inicia sesión de nuevo.' });
+  try {
+    const sections = await ytm.home(cookie);
+    if (p.ytm) ytm.forget(S.unseal(p.ytm.enc)?.cookie);
+    p.ytm = { enc: S.seal({ cookie }), at: Date.now() };
+    saveProfiles();
+    S.logEvent('ytm-conectado', req, { perfil: p.name });
+    res.json({ ok: true, sections: sections.length });
+  } catch (e) { console.warn('YouTube Music (sesión):', e.message); res.status(502).json({ error: 'YouTube Music no aceptó la sesión. Inténtalo de nuevo.' }); }
+});
+app.delete('/api/profiles/me/ytm', (req, res) => {
+  const u = getUser(req), p = u && profileById(u.id);
+  if (!p) return res.status(401).json({ error: 'Abre primero tu perfil.' });
+  if (p.ytm) { ytm.forget(S.unseal(p.ytm.enc)?.cookie); delete p.ytm; saveProfiles(); }
+  res.json({ ok: true });
+});
 app.get('/api/profiles/me/google/:handle', (req, res) => {
   const l = links.get(req.params.handle), u = getUser(req);
   if (!l || !u || l.profile !== u.id) return res.status(404).json({ error: 'No existe esa vinculación.' });
@@ -594,6 +623,86 @@ app.get('/api/stream/:key', async (req, res) => {
   } catch { if (!res.headersSent) res.status(502).end(); else res.end(); }
 });
 
+// ---------- calidades: video y audio por separado, unidos con ffmpeg mientras se ve ----------
+// YouTube solo da video y audio juntos hasta 360p; para 480p…1440p se toman por separado y ffmpeg los une al vuelo
+// (sin recodificar). H.264 + AAC en MP4 si existe esa calidad; si no (1440p suele ser solo VP9), VP9 + Opus en WebM.
+const muxes = new Map(), QUALITIES = [144, 240, 360, 480, 720, 1080, 1440];
+function muxFor(d) {
+  const fm = (d.formats || []).filter(f => f.url && /^https?$/.test(f.protocol || '') && !(f.http_headers && f.http_headers.Cookie));
+  const best = list => list.sort((a, b) => (b.tbr || 0) - (a.tbr || 0))[0];
+  const audio = re => best(fm.filter(f => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none') && re.test(f.acodec)));
+  const aac = audio(/^mp4a/), opus = audio(/opus/);
+  const byQ = {};
+  for (const q of QUALITIES) {
+    // la calidad es el lado corto (un Short de 1080×1920 es 1080p)
+    const cand = fm.filter(f => f.vcodec && f.vcodec !== 'none' && (!f.acodec || f.acodec === 'none') && f.height && Math.min(f.width || f.height, f.height) === q);
+    const avc = best(cand.filter(f => /^avc1/.test(f.vcodec) && f.ext === 'mp4')), vp9 = best(cand.filter(f => /^vp0?9/.test(f.vcodec) && f.ext === 'webm'));
+    if (avc && aac) byQ[q] = { v: avc, a: aac, fmt: 'mp4' };
+    else if (vp9 && opus) byQ[q] = { v: vp9, a: opus, fmt: 'webm' };
+  }
+  const qs = Object.keys(byQ).map(Number);
+  if (!qs.length) return null;
+  const key = crypto.randomBytes(12).toString('base64url');
+  muxes.set(key, { byQ, at: Date.now() });
+  for (const [k, v] of muxes) if (Date.now() - v.at > STREAM_TTL || muxes.size > 100) muxes.delete(k); else break;
+  return { key, heights: qs };
+}
+app.get('/api/mux/:key', (req, res) => {
+  const m = muxes.get(req.params.key), e = m && m.byQ[+req.query.h];
+  if (!e) return res.status(404).end();
+  const t = Math.max(0, Math.min(+req.query.t || 0, 86400));
+  const input = f => {
+    const h = f.http_headers || {}, extra = Object.entries(h).filter(([k]) => !/^(user-agent|accept-encoding)$/i.test(k)).map(([k, v]) => k + ': ' + v + '\r\n').join('');
+    return [...(h['User-Agent'] ? ['-user_agent', h['User-Agent']] : []), ...(extra ? ['-headers', extra] : []), ...(t ? ['-ss', String(t)] : []), '-i', f.url];
+  };
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', ...input(e.v), ...input(e.a), '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy',
+    ...(e.fmt === 'mp4' ? ['-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof'] : ['-f', 'webm']), 'pipe:1'];
+  const ff = spawn(path.join(FFMPEG_DIR, 'ffmpeg' + EXE), args, { windowsHide: true, env: YT_ANDROID ? { ...process.env, ...YT_ANDROID.env } : process.env });
+  res.setHeader('Content-Type', e.fmt === 'mp4' ? 'video/mp4' : 'video/webm');
+  res.setHeader('Cache-Control', 'no-store');
+  ff.stdout.pipe(res);
+  let err = '';
+  ff.stderr.on('data', b => { if (err.length < 2000) err += b; });
+  ff.on('error', x => { console.warn('ffmpeg (calidad):', x.message); if (!res.headersSent) res.status(500); res.end(); });
+  ff.on('close', code => { if (code && err) console.warn('ffmpeg (calidad):', err.trim().split('\n').pop()); res.end(); });
+  req.on('close', () => { try { ff.kill('SIGKILL'); } catch { /* ya terminó */ } });
+});
+
+// ---------- subtítulos (para la vista directa; en el reproductor de YouTube los pone el propio YouTube) ----------
+const caps = new Map();
+function captionsFor(d) {
+  const out = [], seen = new Set();
+  const add = (lang, list, auto) => {
+    const v = (list || []).find(x => x.ext === 'vtt' && x.url), base = lang.replace(/-orig$/, '');
+    if (!v || seen.has(base + auto) || out.length >= 12) return;
+    seen.add(base + auto);
+    const key = crypto.randomBytes(9).toString('base64url');
+    caps.set(key, { url: v.url, at: Date.now() });
+    out.push({ lang: lang.replace(/-orig$/, ''), name: (v.name || lang) + (auto ? ' (automáticos)' : ''), auto, url: '/api/caption/' + key });
+  };
+  for (const [l, list] of Object.entries(d.subtitles || {})) if (!/live_chat/i.test(l)) add(l, list, false);
+  const ac = d.automatic_captions || {};
+  for (const l of [...Object.keys(ac).filter(k => /-orig$/.test(k)), 'es', 'en']) if (ac[l]) add(l, ac[l], true);
+  for (const [k, v] of caps) if (Date.now() - v.at > STREAM_TTL || caps.size > 500) caps.delete(k); else break;
+  return out;
+}
+app.get('/api/caption/:key', async (req, res) => {
+  const c = caps.get(req.params.key);
+  if (!c) return res.status(404).end();
+  try {
+    const r = await fetch(c.url, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return res.status(502).end();
+    res.type('text/vtt').send(await r.text());
+  } catch { res.status(502).end(); }
+});
+
+// Comentarios de YouTube del video (los más destacados)
+app.get('/api/comments/:id', async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[\w-]{11}$/.test(id)) return res.status(400).json({ error: 'id no válido' });
+  try { res.json(await ytm.comments(id)); } catch (e) { console.warn('Comentarios:', e.message); res.status(502).json({ error: 'No se pudieron cargar los comentarios.' }); }
+});
+
 // ---------- análisis y búsqueda ----------
 app.get('/api/info', async (req, res) => {
   const url = parseUrl(req.query.url);
@@ -646,6 +755,8 @@ app.get('/api/info', async (req, res) => {
       likes: d.like_count || 0, views: d.view_count || 0, followers: d.channel_follower_count || 0,
       channelUrl: d.channel_url || d.uploader_url || '', uploadDate: d.upload_date || '',
       stream: direct ? streamFor(direct) : (d.url && d.vcodec !== 'none' && /^https?:/.test(d.url) && VIDEO_EXT.includes(d.ext) ? streamFor(d) : null),
+      mux: d.is_live ? null : muxFor(d),          // calidades de 144p a 1440p (unidas con ffmpeg)
+      captions: captionsFor(d),                    // subtítulos para la vista directa
       playlist: await plPromise
     });
   } catch (e) { res.status(422).json({ error: e.message }); }
@@ -863,6 +974,14 @@ async function eachLimit(items, n, fn) {
 // body: { subs: [{ name, url }], artists: [nombres] } (los canales que sigues en Tonea y los artistas de tu biblioteca)
 app.post('/api/foryou', async (req, res) => {
   const u = getUser(req), p = u && profileById(u.id), b = req.body || {};
+  // Con la sesión de YouTube (la de YouTube Music): tu inicio de YouTube tal cual y tu historial para «Seguir viendo».
+  const cookie = ytmCookie(req);
+  if (cookie) {
+    try {
+      const f = await ytm.ytFeed(cookie);
+      if (f.home.length) return res.json({ results: f.home, history: f.history, source: 'youtube', channels: 0 });
+    } catch (e) { console.warn('YouTube (inicio con sesión):', e.message); }
+  }
   let source = 'tonea', channels = [], token = null;
   if (p && p.google && p.google.yt) {
     try { token = await ytToken(p); channels = await googleSubs(p); if (channels.length) source = 'google'; } catch (e) { console.warn('YouTube (suscripciones):', e.message); }
@@ -920,7 +1039,19 @@ app.get('/api/music/search', musicRoute(req => {
   if (!q) throw new Error('vacío');
   return ytm.search(q, String(req.query.type || 'song')).then(results => ({ results }));
 }));
-app.get('/api/music/album/:id', musicRoute(req => ytm.getAlbum(String(req.params.id).slice(0, 64))));
+// Álbumes (MPRE…) o listas y mixes de YouTube Music (con tu sesión, si la hay: tus mixes personales)
+app.get('/api/music/album/:id', musicRoute(req => {
+  const id = String(req.params.id).slice(0, 80);
+  if (!/^[\w-]+$/.test(id)) throw new Error('id no válido');
+  return /^MPRE/.test(id) ? ytm.getAlbum(id) : ytm.getList(id, ytmCookie(req));
+}));
+// Tu página de inicio de YouTube Music (necesita haber iniciado sesión en YouTube Music desde la app del teléfono)
+app.get('/api/music/home', musicRoute(async req => {
+  const cookie = ytmCookie(req);
+  if (!cookie) return { login: false, sections: [] };
+  try { return { login: true, sections: await ytm.home(cookie) }; }
+  catch (e) { console.warn('YouTube Music (inicio):', e.message); return { login: true, error: 'YouTube Music no respondió con tu sesión. Si sigue pasando, vuelve a iniciar sesión.', sections: [] }; }
+}));
 app.get('/api/music/artist/:id', musicRoute(req => ytm.getArtist(String(req.params.id).slice(0, 64))));
 app.get('/api/music/explore', musicRoute(() => ytm.explore()));
 // La grabación de álbum de un videoclip (para descargar la canción sin intros ni escenas).
@@ -1270,6 +1401,12 @@ app.delete('/api/synced/:id', (req, res) => {
 
 const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, dl: j.file ? dlLink(j.owner, j.file) : '', error: j.error, created: j.created });
 
+// Para la app de Android: todas las descargas (de cualquier perfil), para la notificación de progreso y la de
+// «descarga completada». Solo existe en el teléfono y solo responde al propio teléfono.
+app.get('/api/android/jobs', (req, res) => {
+  if (!YT_ANDROID || !isLocal(req)) return res.status(404).end();
+  res.json([...jobs.values()].sort((a, b) => a.created - b.created).map(j => ({ id: j.id, title: j.title, kind: j.kind, status: j.status, percent: j.percent || 0, error: j.error || '' })));
+});
 app.get('/api/jobs', (req, res) => {
   const me = ownerOf(req);
   res.json([...jobs.values()].filter(j => j.owner === me).sort((a, b) => b.created - a.created).map(publicJob));

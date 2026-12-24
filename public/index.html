@@ -53,6 +53,17 @@
   <main id="main" tabindex="-1">
     <!-- INICIO -->
     <section id="view-home" class="view active home" aria-label="Inicio">
+      <!-- en el teléfono, Inicio es solo el logo y la búsqueda (lo demás va en Explorar) -->
+      <div class="home-hero" id="homeHero" hidden>
+        <h1 class="hero-logo"><span class="g-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12v0M8 8v8M12 4v16M16 7v10M20 11v2"/></svg></span>Tonea</h1>
+        <form id="heroSearch" class="searchbar hero-search" role="search" autocomplete="off">
+          <i data-icon="search"></i>
+          <label class="sr-only" for="heroInp">Buscar videos o pegar un enlace</label>
+          <input id="heroInp" type="search" placeholder="Busca videos o pega un enlace" spellcheck="false" enterkeyhint="search">
+          <button type="button" class="bar-btn" id="heroPaste" aria-label="Pegar el enlace copiado" title="Pegar enlace"><i data-icon="clipboard"></i></button>
+        </form>
+        <p class="muted small hero-hint">Tus recomendaciones y la música están en <button type="button" class="link" data-view="explore">Explorar</button>.</p>
+      </div>
       <button type="button" class="paste-chip" id="pasteChip" hidden><i data-icon="clipboard"></i><span>Abrir el enlace copiado <b id="pasteHost"></b></span></button>
       <!-- tus canales y los artistas de tu biblioteca -->
       <div class="artists" id="artistBox" hidden>
@@ -122,9 +133,22 @@
                 <span class="grow"></span>
                 <button class="icon-btn" id="wpMute" aria-label="Silenciar"><i data-icon="volume"></i></button>
                 <input type="range" id="wpVol" min="0" max="100" value="80" aria-label="Volumen">
+                <button class="icon-btn" id="wpLoop" aria-label="Repetir el video" aria-pressed="false" title="Repetir"><i data-icon="repeat1"></i></button>
+                <button class="icon-btn" id="wpCC" aria-label="Subtítulos" aria-pressed="false" title="Subtítulos"><i data-icon="cc"></i></button>
+                <button class="icon-btn" id="wpSet" aria-label="Calidad y modo cine" aria-expanded="false" title="Calidad y modo cine"><i data-icon="gear"></i><b class="wp-q" id="wpQ"></b></button>
+                <button class="icon-btn" id="wpTv" aria-label="Ver en el TV" title="Ver en el TV"><i data-icon="tv"></i></button>
                 <button class="icon-btn" id="wpFull" aria-label="Pantalla completa"><i data-icon="expand"></i></button>
               </div>
             </div>
+            <!-- toques a los lados: atrás o adelante 5 s por toque (5, 10, 15…) -->
+            <div class="wp-tap left" id="wpTapL" aria-hidden="true"><span></span></div>
+            <div class="wp-tap right" id="wpTapR" aria-hidden="true"><span></span></div>
+            <!-- calidad, subtítulos y modo cine -->
+            <div class="wp-menu" id="wpMenu" role="dialog" aria-label="Opciones del video" hidden></div>
+          </div>
+          <!-- con una canción de la biblioteca: pasar entre la canción y su video, como en YouTube Music -->
+          <div class="segmented sv-toggle" id="wSongVideo" role="tablist" aria-label="Canción o video" hidden>
+            <button role="tab" data-sv="song" aria-selected="false">Canción</button><button role="tab" data-sv="video" class="on" aria-selected="true">Video</button>
           </div>
 
           <h1 class="watch-title" id="wTitle"></h1>
@@ -175,6 +199,12 @@
             <div class="desc-text" id="wDesc"></div>
             <button class="link" id="btnMore" aria-expanded="false">Mostrar más</button>
           </div>
+
+          <!-- comentarios de YouTube del video -->
+          <section class="comments" id="wComments" aria-labelledby="cmTitle" hidden>
+            <button class="cm-head" id="cmHead" aria-expanded="false"><h2 class="sub-title" id="cmTitle">Comentarios</h2><span class="muted small" id="cmCount"></span><i data-icon="down"></i></button>
+            <div class="cm-list" id="cmList"></div>
+          </section>
         </div>
         <aside class="watch-side" aria-label="Más videos">
           <div id="wRelated" class="rel"></div>
@@ -259,8 +289,8 @@
     <section id="view-library" class="view" aria-label="Biblioteca">
       <section class="panel">
         <h1 class="feed-title">Biblioteca</h1>
-        <div class="filters" id="libFilters">
-          <button class="chip-btn on" data-f="all">Todo</button><button class="chip-btn" data-f="video">Video</button><button class="chip-btn" data-f="audio">Audio</button>
+        <div class="filters lib-filters" id="libFilters" role="group" aria-label="Apartados de la biblioteca">
+          <!-- apartados: Música, YouTube, Shorts, TikTok, Instagram, Facebook, Otros (los pinta app.js) -->
         </div>
         <p class="muted small" id="libInfo"></p>
         <div id="libList" class="list"></div>
@@ -338,6 +368,9 @@
     <button class="icon-btn" data-pc="collapse" aria-label="Cerrar la pantalla de reproducción"><i data-icon="down"></i></button>
     <span class="label">Reproduciendo</span>
     <span class="grow"></span>
+    <!-- canciones con video en YouTube: pasar al video en el punto donde va la canción, como en YouTube Music -->
+    <div class="segmented sv-toggle" id="npSongVideo" role="tablist" aria-label="Canción o video" hidden><button role="tab" data-sv="song" class="on" aria-selected="true">Canción</button><button role="tab" data-sv="video" aria-selected="false">Video</button></div>
+    <span class="grow"></span>
   </div>
   <div class="np-body">
     <div class="np-stage">
@@ -382,6 +415,13 @@
   <div class="sheet-head"><h2 id="shareH">Compartir</h2><button class="icon-btn" id="btnCloseShare" aria-label="Cerrar"><i data-icon="close"></i></button></div>
   <div class="share-prev"><img id="shareThumb" alt="" loading="lazy"><span><b id="shareTitle"></b><small class="muted" id="shareUrl"></small></span></div>
   <div class="share-grid" id="shareGrid"></div>
+</div>
+
+<!-- Descargar con Tonea: lo que se comparte desde YouTube, TikTok, Instagram, Facebook… (menú Compartir del teléfono) -->
+<div class="sheet grab-sheet" id="sheetGrab" role="dialog" aria-modal="true" aria-labelledby="grabH" hidden>
+  <div class="grab"></div>
+  <div class="sheet-head"><h2 id="grabH">Descargar con Tonea</h2><button class="icon-btn" id="btnCloseGrab" aria-label="Cerrar"><i data-icon="close"></i></button></div>
+  <div id="grabBody"></div>
 </div>
 
 <!-- Avisos de Tonea (sustituyen a los cuadros del sistema) -->

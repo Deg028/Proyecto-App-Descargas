@@ -11,6 +11,24 @@ function youtube() {
   return ytPromise;
 }
 const music = () => youtube().then(yt => yt.music);
+// Con la sesión de YouTube Music de un perfil (cookie de music.youtube.com): su página de inicio personal y sus mixes.
+// Una instancia por sesión, guardadas unas pocas.
+const sessions = new Map();
+const keyOf = cookie => require('crypto').createHash('sha256').update(cookie).digest('base64url').slice(0, 16);
+function youtubeFor(cookie) {
+  if (!cookie) return youtube();
+  const k = keyOf(cookie);
+  if (!sessions.has(k)) {
+    const p = import('youtubei.js').then(({ Innertube, Log }) => {
+      Log.setLevel(Log.Level.NONE);
+      return Innertube.create({ lang: 'es', location: process.env.TONEA_COUNTRY || 'CO', retrieve_player: false, cookie });
+    }).catch(e => { sessions.delete(k); throw e; });
+    sessions.set(k, p);
+    if (sessions.size > 4) sessions.delete(sessions.keys().next().value);
+  }
+  return sessions.get(k);
+}
+const forget = cookie => { if (cookie) { const k = keyOf(cookie); sessions.delete(k); for (const key of cache.keys()) if (key.endsWith(':' + k)) cache.delete(key); } };
 
 // Caché corta: el inicio y las páginas de álbum repiten las mismas consultas.
 const cache = new Map(), TTL = 30 * 60 * 1000;
@@ -118,6 +136,133 @@ async function explore() {
   });
 }
 
+// Página de inicio de YouTube Music (con sesión: la tuya, con «Selecciones rápidas», «Mixes para ti», «Volver a
+// escuchar»…). Cada sección: título y elementos (canciones, videos, álbumes, artistas o listas/mixes).
+const playlist = x => ({ kind: 'playlist', id: String(x.id || '').replace(/^VL/, ''), title: str(x.title), artist: str(x.subtitle).replace(/^(Lista de reproducción|Playlist|Mix|Álbum|Album)\s*•\s*/i, ''), thumbnail: thumbOf(x) });
+function homeItem(x) {
+  if (!x || !x.id) return null;
+  switch (x.item_type) {
+    case 'song': case 'video': return { ...song(x), kind: x.item_type === 'video' ? 'video' : 'song', thumbnail: thumbOf(x) || 'https://i.ytimg.com/vi/' + x.id + '/hqdefault.jpg' };
+    case 'album': return album(x);
+    case 'artist': case 'library_artist': return artist(x);
+    case 'playlist': return playlist(x);
+    default: return null;
+  }
+}
+async function home(cookie) {
+  return cached('home:' + (cookie ? keyOf(cookie) : '-'), async () => {
+    const yt = await youtubeFor(cookie);
+    let h = await yt.music.getHomeFeed();
+    const all = [...(h.sections || [])];
+    for (let i = 0; i < 3 && h.has_continuation; i++) { h = await h.getContinuation(); all.push(...(h.sections || [])); }
+    return all.filter(s => s.type === 'MusicCarouselShelf').map(s => ({
+      title: str(s.header && s.header.title), strapline: str(s.header && s.header.strapline),
+      items: (s.contents || []).map(homeItem).filter(Boolean).slice(0, 20)
+    })).filter(s => s.title && s.items.length);
+  });
+}
+
+// Tu inicio de YouTube (el algoritmo de tu cuenta) y tu historial («Seguir viendo»), con la misma sesión de Google
+// que YouTube Music. Los videos llegan en varios formatos según la página: se unifican al de las tarjetas de Tonea.
+const parseViews = t => {
+  const m = /([\d.,]+)\s*(mil\s*m|mil|k|m|mill|b)?/i.exec(String(t || '').replace(/ /g, ' '));
+  if (!m) return 0;
+  const unit = (m[2] || '').toLowerCase().replace(/\s+/g, ' ');
+  let n = unit ? parseFloat(m[1].replace(',', '.')) : parseInt(m[1].replace(/[.,]/g, ''), 10);
+  n *= unit === 'mil m' || unit === 'b' ? 1e9 : unit === 'm' || unit === 'mill' ? 1e6 : unit === 'mil' || unit === 'k' ? 1e3 : 1;
+  return Math.round(n) || 0;
+};
+const ytWatch = id => 'https://www.youtube.com/watch?v=' + id;
+const ytThumb = id => 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+function ytVideo(n) {
+  if (!n) return null;
+  if (n.type === 'LockupView') {
+    if (n.content_type !== 'VIDEO' || !n.content_id) return null;
+    const rows = (n.metadata && n.metadata.metadata && n.metadata.metadata.metadata_rows) || [];
+    const parts = rows.map(r => (r.metadata_parts || []).map(p => str(p.text)).filter(Boolean));
+    const img = n.content_image && (n.content_image.primary_thumbnail || n.content_image);
+    return {
+      id: n.content_id, url: ytWatch(n.content_id), title: str(n.metadata && n.metadata.title), channel: (parts[0] || [])[0] || '', channelUrl: '',
+      thumbnail: (img && img.image && img.image[0] && img.image[0].url) || ytThumb(n.content_id), duration: (n.duration && n.duration.seconds) || 0,
+      views: parseViews((parts[1] || []).find(t => /vista|view|visualiz/i.test(t)))
+    };
+  }
+  if (n.type === 'ShortsLockupView') {
+    const id = n.on_tap_endpoint && n.on_tap_endpoint.payload && n.on_tap_endpoint.payload.videoId;
+    return id ? { id, url: 'https://www.youtube.com/shorts/' + id, title: str(n.overlay_metadata && n.overlay_metadata.primary_text), channel: '', channelUrl: '', thumbnail: ytThumb(id), duration: 0, views: parseViews(str(n.overlay_metadata && n.overlay_metadata.secondary_text)), short: true } : null;
+  }
+  const id = n.video_id || n.id;
+  if (!id || !/Video$/.test(n.type || '')) return null;
+  const ch = n.author && n.author.id;
+  return {
+    id, url: ytWatch(id), title: str(n.title), channel: str(n.author && n.author.name),
+    channelUrl: /^UC[\w-]{20,}$/.test(ch || '') ? 'https://www.youtube.com/channel/' + ch : '',
+    thumbnail: bigThumb((n.thumbnails && n.thumbnails[0] && n.thumbnails[0].url) || '') || ytThumb(id), duration: secs(n.duration),
+    views: parseViews(str(n.view_count || n.short_view_count))
+  };
+}
+function pageVideos(page) {
+  const memo = page && page.contents_memo, out = [], seen = new Set();
+  if (!memo) return out;
+  for (const t of ['LockupView', 'Video', 'CompactVideo', 'GridVideo', 'ShortsLockupView'])
+    for (const n of memo.get(t) || []) { const v = ytVideo(n); if (v && v.title && !seen.has(v.id)) { seen.add(v.id); out.push(v); } }
+  return out;
+}
+async function ytFeed(cookie) {
+  if (!cookie) return { home: [], history: [] };
+  return cached('ytf:' + keyOf(cookie), async () => {
+    const yt = await youtubeFor(cookie);
+    const [h, hist] = await Promise.allSettled([yt.getHomeFeed(), yt.getHistory()]);
+    return { home: h.status === 'fulfilled' ? pageVideos(h.value.page).slice(0, 48) : [], history: hist.status === 'fulfilled' ? pageVideos(hist.value.page).slice(0, 24) : [] };
+  });
+}
+
+// Comentarios de un video de YouTube (los más destacados primero). Sin comentarios o desactivados: { disabled: true }.
+async function comments(id) {
+  return cached('c:' + id, async () => {
+    let c;
+    try { c = await (await youtube()).getComments(id); }
+    catch (e) { if (/did not have any content|disabled/i.test(e.message)) return { disabled: true, count: '', items: [] }; throw e; }
+    return {
+      disabled: false, count: str(c.header && (c.header.count || c.header.comments_count)),
+      items: (c.contents || []).map(t => t && t.comment).filter(Boolean).slice(0, 40).map(v => ({
+        author: str(v.author && v.author.name), avatar: (v.author && v.author.thumbnails && v.author.thumbnails[0] && v.author.thumbnails[0].url) || '',
+        text: str(v.content).slice(0, 2000), time: str(v.published_time), likes: str(v.like_count), replies: str(v.reply_count),
+        pinned: !!v.is_pinned, owner: !!v.author_is_channel_owner
+      }))
+    };
+  });
+}
+
+// Una lista o un mix de YouTube Music (para abrirlo como un álbum). Los mixes tipo radio (RDAMVM…, RDTMAK…) no son
+// listas fijas: se piden como «a continuación» de YouTube Music.
+async function getList(id, cookie) {
+  return cached('l:' + id + ':' + (cookie ? keyOf(cookie) : '-'), async () => {
+    const yt = await youtubeFor(cookie);
+    let title = '', author = '', cover = '', tracks = [];
+    try {
+      const p = await yt.music.getPlaylist(id);
+      const h = p.header || {};
+      title = str(h.title); author = str((h.author && h.author.name) || h.strapline_text_one || h.subtitle); cover = thumbOf(h) || thumbOf(p.background || {});
+      tracks = (p.items || p.contents || []).filter(t => t && t.id).map(song);
+    } catch { /* no es una lista fija */ }
+    if (!tracks.length) {
+      const { YTNodes } = await import('youtubei.js');
+      const ep = new YTNodes.NavigationEndpoint({ watchNextEndpoint: { playlistId: id } });
+      const r = await ep.call(yt.actions, { client: 'YTMUSIC', parse: true });
+      const panel = r.contents_memo && r.contents_memo.getType(YTNodes.PlaylistPanel)[0];
+      title = title || str(panel && panel.title);
+      tracks = ((panel && panel.contents) || []).filter(v => v && v.video_id).map(v => ({
+        kind: 'song', id: v.video_id, url: watchUrl(v.video_id), title: str(v.title),
+        artists: names(v.artists).length ? names(v.artists) : [str(v.author)].filter(Boolean), channelUrl: '',
+        album: v.album ? { id: v.album.id || '', name: str(v.album.name) } : null, duration: secs(v.duration), thumbnail: bigThumb((v.thumbnail && v.thumbnail[0] && v.thumbnail[0].url) || '')
+      }));
+    }
+    if (!tracks.length) throw new Error('Lista vacía');
+    return { id, kind: 'playlist', title: title || 'Mix', artist: author, year: '', thumbnail: cover || tracks[0].thumbnail, url: 'https://music.youtube.com/playlist?list=' + id, tracks };
+  });
+}
+
 // Busca la grabación de álbum de un videoclip: misma canción, mismos artistas, duración parecida.
 const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\(.*?\)|\[.*?\]|official|video|oficial|lyrics?|letra|audio|hd|4k/g, ' ').replace(/[^a-z0-9ñ]+/g, ' ').trim();
 async function matchSong({ title, channel, duration }) {
@@ -141,4 +286,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, comments, forget, matchSong, plainLyrics };

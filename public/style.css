@@ -26,6 +26,8 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px; -webkit-tap-highlight-color: transparent; }
+/* Nada puede ensanchar la página: en la app de Android, una página más ancha que la pantalla se ve encogida. */
+html, body { overflow-x: clip; }
 /* «Brasa»: un resplandor rojo Ancona muy suave en las esquinas */
 :root[data-theme="brasa"] body { background: radial-gradient(50% 45% at 0% 0%, rgba(85,1,8,.38), transparent 70%) fixed, radial-gradient(40% 35% at 100% 100%, rgba(85,1,8,.22), transparent 70%) fixed, var(--bg); }
 button, input { font: inherit; color: inherit; }
@@ -408,13 +410,13 @@ main:focus, h1:focus { outline: 0; }
   .rail button:hover { background: transparent; }
   .rail button.on { background: transparent; color: var(--ink); }
   .rail button.on i { color: var(--accent); }
-  /* bajo el icono activo, una rayita como en el boceto */
-  .rail button[data-view].on::after { content: ''; position: absolute; bottom: 6px; left: 50%; width: 16px; height: 3px; margin-left: -8px; border-radius: 3px; background: var(--hl); }
-  /* Descargas en el centro, como el botón redondo del boceto */
-  .rail button[data-view="downloads"] i { width: 50px; height: 50px; padding: 12px; margin-top: -26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink) !important; box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 0 5px var(--surface); }
-  .rail button[data-view="downloads"].on::after { display: none; }
-  .rail button[data-view="downloads"] .dot { top: -4px; right: calc(50% - 30px); box-shadow: 0 0 0 2px var(--surface); background: var(--brand); color: var(--brand-ink); }
-  .dot { right: 26%; top: 6px; }
+  /* menú de abajo minimalista: el icono activo lleva una píldora suave detrás (sin botón sobresalido) */
+  .rail { border-radius: 0; box-shadow: 0 -1px 0 var(--border); }
+  .rail button i { width: 56px; height: 30px; padding: 5px 18px; border-radius: 15px; box-sizing: border-box; transition: background .2s ease, color .2s ease; }
+  .rail button.on i { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+  .rail button.on > span { font-weight: 700; }
+  .rail button[data-view].on::before, #app.wide .rail button[data-view].on::before { display: none; }
+  .rail button[data-view] .dot { top: 4px; right: calc(50% - 26px); box-shadow: 0 0 0 2px var(--surface); }
   .searchbar { height: 42px; }
   .top { padding: max(12px, var(--sat)) 12px 10px; gap: 8px; }
   .sign-btn { height: 40px; margin: 0; padding: 0; border: 0; }
@@ -482,9 +484,9 @@ main:focus, h1:focus { outline: 0; }
 .music-home { display: flex; flex-direction: column; gap: 16px; }
 .music-home .sub-title { margin-top: 8px; }
 .tracks { display: flex; flex-direction: column; }
-.tracks.cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); column-gap: 24px; }
+.tracks.cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); column-gap: 24px; }
 .tracks > .empty { grid-column: 1 / -1; }
-.track { display: flex; align-items: center; gap: 8px; border-radius: 12px; }
+.track { display: flex; align-items: center; gap: 8px; border-radius: 12px; min-width: 0; }
 .track:hover { background: var(--surface); }
 .tr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 8px 4px; border: 0; background: none; text-align: left; border-radius: 8px; }
 .tr-main:hover { background: transparent; }
@@ -508,6 +510,12 @@ main:focus, h1:focus { outline: 0; }
 .acard .m { font-size: 12px; color: var(--muted); }
 .acard.artist { align-items: center; text-align: center; }
 .acard.artist .acover { border-radius: 50%; }
+/* tu página de inicio de YouTube Music: estantes que se deslizan, y la invitación a iniciar sesión */
+.ytm-shelf { margin-bottom: 10px; }
+.ytm-shelf .acard .m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-title small { font-size: 13px; font-weight: 500; }
+.ytm-login { display: grid; gap: 8px; justify-items: start; padding: 18px; margin-bottom: 18px; border-radius: 18px; background: var(--surface2); }
+.ytm-login b { font-size: 16px; }
 .hero-head { display: flex; gap: 24px; align-items: flex-end; flex-wrap: wrap; }
 .hero-cover { width: 200px; height: 200px; border-radius: 10px; object-fit: cover; background: var(--surface2); flex: none; box-shadow: var(--shadow); }
 .hero-cover.round { border-radius: 50%; }
@@ -640,6 +648,12 @@ body.mini #toast { bottom: 8px; }
 @media (max-width: 1000px) {
   .np-body { grid-template-columns: 1fr; padding: 0 20px 20px; overflow: auto; }
   .np-side { min-height: 60vh; }
+  /* en pantallas estrechas la portada, el título y los controles van arriba (centrar recortaba la portada por arriba) */
+  .np-body { display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
+  .np-stage { flex: none; justify-content: flex-start; padding-top: 4px; }
+  .np-stage > * { flex-shrink: 0; }
+  .np-art { width: min(100%, 46vh); }
+  .np-side { flex: none; }
   .pb-time, #pbVol, .pb-side [data-pc="mute"] { display: none; }
 }
 @media (max-width: 760px) {
@@ -651,7 +665,7 @@ body.mini #toast { bottom: 8px; }
   .pb-cover { width: 44px; height: 44px; }
   .np-head { padding: 12px; }
   .lrc-line { font-size: 19px; }
-  .tracks.cols { grid-template-columns: 1fr; }
+  .tracks.cols { grid-template-columns: minmax(0, 1fr); }
   .hero-cover { width: 140px; height: 140px; }
   .agrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px 12px; }
   .tr-dur { display: none; }
@@ -945,3 +959,106 @@ img.sq { position: absolute; inset: 0; width: 100% !important; height: 100% !imp
 .g-rcover { position: relative; }
 .g-rcover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .g-rcover.noart { background-image: none !important; }
+
+/* «Seguir viendo» (tu historial de YouTube) encima de «Para ti» */
+.feed-hist { grid-column: 1 / -1; min-width: 0; display: grid; gap: 10px; }
+.acover.wide { aspect-ratio: 16 / 9; position: relative; }
+.hcard .acover img { object-fit: cover; }
+.feed-hist .shelf { grid-auto-columns: 220px; }
+@media (max-width: 760px) { .feed-hist .shelf { grid-auto-columns: 200px; } .feed-hist { padding: 0 12px; } .feed-hist .shelf { margin: 0 -12px; padding: 0 12px 4px; } }
+
+/* Inicio del teléfono: solo el logo y la búsqueda, centrados */
+.home-hero { min-height: calc(100dvh - 260px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 0 4px; text-align: center; }
+.hero-logo { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
+.hero-logo .g-logo { width: 56px; height: 56px; border-radius: 16px; }
+.hero-logo .g-logo svg { width: 32px; height: 32px; }
+.hero-search { flex: none; width: 100%; max-width: 560px; height: 52px !important; margin: 0; border-radius: 26px; }
+.hero-search input { font-size: 16px; }
+.hero-hint .link { font-size: inherit; padding: 0; color: var(--accent); }
+body.hero.at-home .top .searchbar { visibility: hidden; }
+body.hero .view.home { padding-top: 0; }
+.explore-feed { display: flex; flex-direction: column; gap: 22px; padding-top: 14px; }
+.explore-feed[hidden] { display: none; }
+
+/* apartados de la biblioteca: se deslizan en el teléfono y llevan cuántos archivos hay */
+.lib-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.lib-filters .chip-btn { flex: none; }
+.chip-btn .cnt { margin-left: 6px; font-size: 11.5px; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+
+/* Shorts y videos verticales: cuadro vertical centrado (sin el fondo difuminado de los costados) */
+.wp.short { aspect-ratio: var(--ar, .5625); width: min(100%, calc(min(78dvh, 760px) * var(--ar, .5625))); margin-inline: auto; }
+.wp.short::before { display: none; }
+.wp.short iframe, .wp.short #ytHost { left: 0; right: 0; width: 100%; }
+
+/* ===== reproductor de video: controles nuevos ===== */
+.wp-row .icon-btn.on { color: var(--accent); }
+#wpSet { position: relative; }
+.wp-q { position: absolute; top: 2px; right: 0; padding: 0 3px; border-radius: 4px; font-size: 8.5px; font-weight: 800; line-height: 13px; background: var(--accent); color: var(--accent-ink); }
+.wp-q:empty { display: none; }
+/* toques a los lados: burbuja con los segundos */
+.wp-tap { position: absolute; top: 0; bottom: 64px; width: 38%; display: grid; place-items: center; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+.wp-tap.left { left: 0; border-radius: 0 50% 50% 0; background: radial-gradient(circle at 30% 50%, rgba(255,255,255,.16), transparent 70%); }
+.wp-tap.right { right: 0; border-radius: 50% 0 0 50%; background: radial-gradient(circle at 70% 50%, rgba(255,255,255,.16), transparent 70%); }
+.wp-tap span { padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
+.wp-tap.on { opacity: 1; }
+/* menú de calidad, subtítulos y modo cine */
+.wp-menu { position: absolute; right: 8px; bottom: 60px; z-index: 3; width: min(340px, calc(100% - 16px)); max-height: calc(100% - 72px); overflow-y: auto; display: grid; gap: 14px; padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(14px); box-shadow: 0 12px 40px rgba(0,0,0,.45); color: var(--ink); }
+.wm-sec { display: grid; gap: 8px; }
+.wm-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.wm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-chips .chip-btn { height: 32px; padding: 0 12px; font-size: 13px; }
+.wm-switch { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.wm-switch input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); }
+.wm-switch span { display: grid; gap: 2px; }
+/* modo cine: colores y contraste, y la luz del video alrededor */
+.wp.cine iframe, .wp.cine video { filter: contrast(1.1) saturate(1.22) brightness(1.04); }
+.watch-main { position: relative; }
+.watch-main.cine::before { content: ''; position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 16 / 9; background: var(--amb, none) center / cover no-repeat; filter: blur(56px) saturate(1.7); opacity: .6; transform: scale(1.08); pointer-events: none; z-index: 0; }
+.watch-main.cine > * { position: relative; z-index: 1; }
+#view-watch.pip .watch-main.cine::before { display: none; }
+/* Canción | Video */
+.sv-toggle { width: max-content; margin: 12px auto 0; }
+.np-head .sv-toggle { margin: 0; }
+.sv-toggle button { min-width: 92px; }
+/* comentarios de YouTube */
+.comments { margin-top: 18px; padding: 14px; border-radius: 16px; background: var(--surface2); }
+.cm-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; }
+.cm-head .sub-title { margin: 0; }
+.cm-head i { margin-left: auto; transition: transform .2s ease; }
+.comments.open .cm-head i { transform: rotate(180deg); }
+.cm-list { display: grid; gap: 16px; margin-top: 12px; }
+.comments:not(.open) .cm:nth-child(n+2) { display: none; }
+.comments:not(.open) .cm-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cm { display: flex; gap: 10px; }
+.cm-av { width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--thumb); object-fit: cover; }
+.cm-body { min-width: 0; display: grid; gap: 4px; }
+.cm-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.cm-badge { padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--thumb); color: var(--ink); }
+.cm-text { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.cm-text a { color: var(--accent); }
+.cm-foot { display: flex; gap: 14px; align-items: center; }
+.cm-foot span { display: inline-flex; align-items: center; gap: 4px; }
+.cm-foot i { width: 14px; height: 14px; }
+/* en la página del video está marcado «Video»; en la de la canción, «Canción» */
+#wSongVideo::before { transform: translateX(100%); }
+
+/* ===== página del video en el teléfono ===== */
+@media (max-width: 760px) {
+  #wpMute, #wpVol { display: none; }                 /* el teléfono tiene sus botones de volumen */
+  .wp-row { gap: 0; }
+  .wp-row .icon-btn { width: 38px; height: 38px; }
+  .wp-time { font-size: 12px; white-space: nowrap; margin-left: 2px; }
+  .wp-menu { position: fixed; left: 8px; right: 8px; bottom: calc(84px + var(--sab)); width: auto; max-height: 62vh; z-index: 40; }
+  .watch-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -12px; padding-inline: 12px; }
+  .watch-actions .pill { flex: none; }
+  .watch-title { font-size: 18px; line-height: 1.3; }
+  .comments { margin-inline: 0; }
+}
+
+/* Descargar con Tonea (lo compartido desde otras apps) */
+#grabBody { display: grid; gap: 12px; }
+#grabBody .segmented { max-width: none; }
+#grabBody .btn { width: 100%; justify-content: center; }
+.grab-go { height: 50px; font-size: 16px; gap: 8px; }
+.grab-ph { width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--surface2); color: var(--muted); }
+.grab-kind:has([data-grab="audio"].on)::before { transform: translateX(100%); }
