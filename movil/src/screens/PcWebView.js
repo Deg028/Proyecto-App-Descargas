@@ -1,13 +1,14 @@
 // Modo «Tonea del PC»: usa Tonea de tu PC (misma Wi-Fi) como motor de descarga. Se conecta escaneando el QR que
 // muestra el PC (Cuenta → Usar desde el teléfono) y lo que pulses «Guardar» se copia del PC a la Biblioteca del teléfono.
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { downloadFromPc } from '../downloader';
+import { getAudioFolder, setAudioFolder, pickAudioFolder, moveToFolder, folderLabel } from '../folders';
 import { C } from '../theme';
 
 const KEY = 'tonea.server';
@@ -73,9 +74,28 @@ export default function PcWebView({ onBack, onDownloaded }) {
     const t = tokenOf(server), url = msg.href + (t ? (msg.href.includes('?') ? '&' : '?') + 't=' + t : '');
     const name = decodeURIComponent((msg.href.split('/files/')[1] || '').split('?')[0]);
     flash('Copiando al teléfono: ' + name, 0);
-    try { onDownloaded(await downloadFromPc(url, name)); flash('Guardado en la Biblioteca del teléfono ✓'); }
-    catch (err) { flash('No se pudo copiar: ' + (err.message || 'error desconocido')); }
+    let entry;
+    try { entry = await downloadFromPc(url, name); }
+    catch (err) { return flash('No se pudo copiar: ' + (err.message || 'error desconocido')); }
+    // canciones: a la carpeta de música elegida (la de Snaptube Audio, por ejemplo); la primera vez se pregunta
+    if (entry.kind === 'audio' && Platform.OS === 'android') {
+      let folder = await getAudioFolder();
+      if (!folder) folder = await askFolder();
+      if (folder && folder !== 'none') {
+        try { entry = await moveToFolder(entry, folder); }
+        catch { onDownloaded(entry); return flash('Guardado en la Biblioteca de Tonea. No se pudo pasar a «' + folderLabel(folder) + '»: elige la carpeta otra vez en Ajustes.', 6000); }
+        onDownloaded(entry); return flash('Guardado en ' + folderLabel(folder) + ' ✓', 4500);
+      }
+    }
+    onDownloaded(entry); flash('Guardado en la Biblioteca del teléfono ✓');
   }
+  // Pregunta dónde guardar las canciones. Devuelve la carpeta elegida o 'none' (solo en Tonea).
+  const askFolder = () => new Promise(done => {
+    Alert.alert('¿Dónde guardo tus canciones?', 'Puedes guardarlas en una carpeta del teléfono, como la de Snaptube Audio, para verlas en cualquier reproductor. Se puede cambiar en Ajustes.', [
+      { text: 'Solo en Tonea', style: 'cancel', onPress: async () => { await setAudioFolder('none'); done('none'); } },
+      { text: 'Elegir carpeta', onPress: async () => { const f = await pickAudioFolder(); done(f || 'none'); } }
+    ], { cancelable: false });
+  });
 
   if (!loaded) return <View style={s.fill} />;
 

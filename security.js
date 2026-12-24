@@ -27,7 +27,9 @@ function readOrCreate(file, make) {
 }
 const SECRET = Buffer.from(readOrCreate(SECRET_FILE, () => crypto.randomBytes(32).toString('base64')), 'base64');
 const derive = label => Buffer.from(crypto.hkdfSync('sha256', SECRET, Buffer.alloc(0), Buffer.from('tonea:' + label), 32));
-const PEPPER = derive('pin'), ENC_KEY = derive('enc');
+const PEPPER = derive('pin'), ENC_KEY = derive('enc'), FILE_KEY = derive('files');
+// Firma de los enlaces de descarga (dice de qué perfil es el archivo y hasta cuándo vale el enlace)
+const fileSig = (owner, name, exp) => crypto.createHmac('sha256', FILE_KEY).update(owner + '\n' + name + '\n' + exp).digest('base64url');
 // Huella corta del secreto: dice con qué secreto se creó un PIN (si cambia el PC o se pierde el secreto, se nota).
 const KEY_ID = crypto.createHash('sha256').update(SECRET).digest('hex').slice(0, 12);
 
@@ -136,6 +138,6 @@ function sameOrigin(req, res, next) {
 const cookieAttrs = req => 'HttpOnly; SameSite=Lax; Path=/' + (isHttps(req) ? '; Secure' : '');
 
 module.exports = {
-  SECRET_DIR, KEY_ID, makePin, verifyPin, seal, unseal, sidKey, isSidKey,
+  SECRET_DIR, KEY_ID, fileSig, makePin, verifyPin, seal, unseal, sidKey, isSidKey,
   isPc, viaTunnel, clientIp, isHttps, where, limiter, setLogDir, logEvent, readLog, headers, sameOrigin, cookieAttrs, readOrCreate
 };

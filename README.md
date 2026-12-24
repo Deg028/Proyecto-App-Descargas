@@ -131,7 +131,7 @@ Cuidado de interfaz y accesibilidad incluidos: objetos táctiles de 48 px en pan
 
 ## App del teléfono (Expo Go y APK)
 
-La carpeta `movil/` es la app de Android/iPhone. **Al abrirse entra en Tonea de tu PC** (la interfaz completa y con el diseño actual: YouTube, YouTube Music, letras, perfiles, descargas…) dentro de la app; la primera vez pide escanear el QR de *Cuenta → Usar desde el teléfono*. *Compartir* abre el menú de compartir del teléfono y *Guardar* copia el archivo del PC al teléfono. Abajo hay cuatro pestañas: **Tonea**, **Música libre**, **Teléfono** (lo guardado en el móvil) y **Ajustes**, con la paleta Brasa.
+La carpeta `movil/` es la app de Android/iPhone. **Al abrirse entra en Tonea de tu PC** (la interfaz completa y con el diseño actual: YouTube, YouTube Music, letras, perfiles, descargas…) dentro de la app; la primera vez pide escanear el QR de *Cuenta → Usar desde el teléfono*. *Compartir* abre el menú de compartir del teléfono y *Guardar* copia el archivo del PC al teléfono (con un enlace firmado por el PC que dice de qué perfil es y caduca en 24 horas). En Android, las canciones van a la carpeta que elijas en *Ajustes → Carpeta de las canciones* (la primera vez lo pregunta; el selector se abre en `snaptube/download/SnapTube Audio`), así se ven en cualquier reproductor; los videos se quedan en la Biblioteca de Tonea. Abajo hay cuatro pestañas: **Tonea**, **Música libre**, **Teléfono** (lo guardado en el móvil) y **Ajustes**, con la paleta Brasa.
 
 Sin PC, sirve para **buscar y descargar música y video con licencia libre**:
 

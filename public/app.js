@@ -883,7 +883,7 @@ function renderJobs() {
       <div class="stat"><span>${STATUS[j.status]}${extra ? ' · ' + esc(extra) : ''}</span><b>${j.status === 'done' ? '100' : pct}%</b></div></div>`}
       <div class="actions">
         ${active ? `<button class="btn outline" data-act="cancel">Cancelar</button>` : ''}
-        ${j.status === 'done' && j.file ? `<a class="btn primary" href="/files/${encodeURIComponent(j.file)}?dl=1" download>${ic('download')}Guardar</a><button class="btn secondary" data-act="play" data-file="${esc(j.file)}">${ic('play')}Reproducir</button>` : ''}
+        ${j.status === 'done' && j.file ? `<a class="btn primary" href="${esc(j.dl || '/files/' + encodeURIComponent(j.file) + '?dl=1')}" download>${ic('download')}Guardar</a><button class="btn secondary" data-act="play" data-file="${esc(j.file)}">${ic('play')}Reproducir</button>` : ''}
         ${j.status === 'error' ? `<button class="btn primary" data-act="retry">Reintentar</button>` : ''}
         ${!active ? `<button class="btn secondary" data-act="remove">Quitar</button>` : ''}
       </div></div>`;
@@ -909,7 +909,7 @@ function renderFiles() {
       <button class="thumb lib-cover" data-act="play" data-i="${i}" aria-label="Reproducir ${esc(f.title || cleanName(f.name))}">${coverOf(f) || f.kind === 'audio' ? coverImg(coverOf(f), fileArt(f)) : ic('video')}<span class="lib-play">${ic('play')}</span></button>
       <span class="txt"><span class="t">${esc(f.title || cleanName(f.name))}</span><span class="m">${esc([f.artist, f.album].filter(Boolean).join(' · '))}${f.artist || f.album ? '<br>' : ''}${f.ext.toUpperCase()} · ${fmtSize(f.size)} · ${new Date(f.mtime).toLocaleDateString('es-ES')}${f.lyrics ? ' · con letra' : ''}</span></span>
       <button class="round-btn fill" data-act="play" data-i="${i}" aria-label="Reproducir">${ic('play')}</button>
-      <a class="round-btn" href="/files/${encodeURIComponent(f.name)}?dl=1" download aria-label="Guardar">${ic('download')}</a>
+      <a class="round-btn" href="${esc(f.dl || '/files/' + encodeURIComponent(f.name) + '?dl=1')}" download aria-label="Guardar">${ic('download')}</a>
       <button class="round-btn ghost" data-act="delete" data-file="${esc(f.name)}" aria-label="Eliminar">${ic('trash')}</button>
     </div>`).join('');
   paintIcons($('#libList'));

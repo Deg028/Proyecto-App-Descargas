@@ -1247,7 +1247,7 @@ app.delete('/api/synced/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, error: j.error, created: j.created });
+const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, dl: j.file ? dlLink(j.owner, j.file) : '', error: j.error, created: j.created });
 
 app.get('/api/jobs', (req, res) => {
   const me = ownerOf(req);
@@ -1273,9 +1273,24 @@ app.delete('/api/jobs/:id', (req, res) => {
 });
 
 // ---------- biblioteca ----------
+// Enlace de descarga firmado: la app del teléfono descarga el archivo con otra conexión, sin la sesión del perfil,
+// así que el enlace dice de qué perfil es, hasta cuándo vale (24 h) y lleva la firma del PC. Sin la clave de acceso no sirve.
+function dlLink(owner, name) {
+  const e = Math.floor(Date.now() / 1000) + 24 * 3600;
+  return `/files/${encodeURIComponent(name)}?dl=1&o=${encodeURIComponent(owner)}&e=${e}&s=${S.fileSig(owner, name, e)}`;
+}
+function signedDir(req, n) {
+  const { o, e, s } = req.query;
+  if (!o || !e || !s || Number(e) < Date.now() / 1000) return null;
+  const good = Buffer.from(S.fileSig(String(o), n, String(e))), got = Buffer.from(String(s));
+  if (good.length !== got.length || !crypto.timingSafeEqual(good, got)) return null;
+  if (o === 'guest') return profiles.list.length ? path.join(DL, 'u_guest') : DL;
+  const p = profileById(String(o));
+  return p ? profileDir(p) : null;
+}
 function safeName(req, name) {
-  const dir = userDir(req);
   const n = path.basename(String(name || ''));
+  const dir = signedDir(req, n) || userDir(req);
   const full = path.join(dir, n);
   return n && full.startsWith(dir + path.sep) && fs.existsSync(full) && fs.statSync(full).isFile() ? { n, full } : null;
 }
@@ -1292,7 +1307,8 @@ app.get('/api/files', (req, res) => {
     return { ...f, title: m.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, url: m.url || '', thumbnail: m.thumbnail || '',
       cover: m.cover && fs.existsSync(path.join(dir, m.cover)) ? m.cover : '', lyrics: fs.existsSync(sidecar(full, '.lrc')) };
   });
-  res.json(files);
+  const me = ownerOf(req);
+  res.json(files.map(f => ({ ...f, dl: dlLink(me, f.name) })));
 });
 
 app.get('/files/:name', (req, res) => {
@@ -1320,6 +1336,27 @@ app.post('/api/ytdlp/update', async (req, res) => res.json(await updateYtdlp()))
 
 app.use(express.static(path.join(ROOT, 'public')));
 
+// yt-dlp.exe se descomprime en %TEMP%_MEIxxxx cada vez que se ejecuta (unos 25 MB) y, si se detiene a la fuerza
+// (cancelar, búsqueda que tarda demasiado), esa carpeta queda abandonada y el disco se llena. Se borran las que tengan
+// más de 30 minutos y sean de yt-dlp (las que están en uso no se dejan renombrar y se saltan).
+function cleanYtdlpTemp() {
+  const tmp = os.tmpdir(), old = Date.now() - 30 * 60000;
+  let n = 0;
+  try {
+    for (const d of fs.readdirSync(tmp)) {
+      if (!d.startsWith('_MEI')) continue;
+      const full = path.join(tmp, d);
+      try {
+        if (fs.statSync(full).mtimeMs > old || !fs.existsSync(path.join(full, 'yt_dlp_ejs'))) continue;
+        // en Windows no se puede renombrar una carpeta con archivos abiertos: si se renombra, nadie la está usando
+        const gone = full + '-borrar'; fs.renameSync(full, gone);
+        fs.rmSync(gone, { recursive: true, force: true }); n++;
+      } catch { /* en uso */ }
+    }
+  } catch { /* sin acceso a la carpeta temporal */ }
+  if (n) console.log('Carpetas temporales de yt-dlp borradas: ' + n);
+}
+
 function start() {
   return new Promise((resolve, reject) => {
     const srv = app.listen(PORT, HOST, () => {
@@ -1331,6 +1368,8 @@ function start() {
       }
       console.log('yt-dlp ' + (YTDLP_VERSION || 'no instalado') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : ''));
       setTimeout(autoUpdateDaily, 3000).unref();
+      setTimeout(cleanYtdlpTemp, 20000).unref();
+      setInterval(cleanYtdlpTemp, 3600 * 1000).unref();
       if (synced.length) setTimeout(syncAll, 60000).unref();
       setInterval(syncAll, 6 * 3600 * 1000).unref();
       setTimeout(lyricsSweep, 90000).unref();
