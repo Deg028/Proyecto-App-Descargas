@@ -246,7 +246,7 @@ function renderAccount() {
     (u.youtube ? '<p class="muted small">«Tendencias para ti» usa tus suscripciones de YouTube (solo lectura).</p>'
       : '<p class="muted small">Para que «Tendencias para ti» use tus suscripciones de YouTube, vuelve a vincular y acepta el permiso de YouTube (solo lectura).</p><button class="btn outline" data-g="link">Dar permiso de YouTube</button>');
   else if (l && l.code) g = `<div class="acct-code"><p>En cualquier dispositivo abre <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url.replace(/^https?:\/\/(www\.)?/, ''))}</a> y escribe este código:</p>
-      <div class="code">${esc(l.code)}</div><p class="muted small"><span class="spin"></span>Esperando a Google…</p><button class="btn outline" data-g="cancel-link">Cancelar</button></div>`;
+      <div class="code">${esc(l.code)}</div><p class="muted small"><span class="spin"></span>Esperando a Google…</p><div class="g-row"><button class="btn outline" data-g="copy-code">Copiar código</button><button class="btn outline" data-g="cancel-link">Cancelar</button></div></div>`;
   else if (d.google) g = `<button class="gbtn" data-g="link">${G_LOGO}Vincular con Google</button><p class="muted small">Para tu nombre, tu foto y, si lo aceptas, tus suscripciones de YouTube (solo lectura), con las que se arman tus «Tendencias para ti». Funciona también desde el teléfono: te damos un código para escribir en google.com/device.</p>`;
   else g = `<div class="warn">Para vincular Google, crea en Google Cloud un <b>ID de cliente OAuth</b> de tipo <b>TV y dispositivos de entrada limitada</b> y pon <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code> en <code>.env</code>. Los pasos están en el README.</div>`;
   el.innerHTML = `<div class="acct">
@@ -324,6 +324,10 @@ function initProfiles() {
     if (g === 'switch') return switchProfile();
     if (g === 'link') return linkGoogle();
     if (g === 'cancel-link') { account.link = null; return renderAccount(); }
+    if (g === 'copy-code') {
+      if (account.link) copyText(account.link.code).then(ok => toast(ok ? 'Código copiado: pégalo en Google' : 'No se pudo copiar el código'));
+      return;
+    }
     if (g === 'edit-me' || g === 'unlink') {
       const u = account.user;
       openSheet('account', false);

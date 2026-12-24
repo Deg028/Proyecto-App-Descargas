@@ -16,6 +16,14 @@ fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 for (const f of FILES) fs.copyFileSync(path.join(ROOT, f), path.join(stage, f));
 fs.cpSync(path.join(ROOT, 'public'), path.join(stage, 'public'), { recursive: true });
+// Claves de Google del .env del PC (vincular Google con un código y la API de YouTube), solo esas. El .env no está en
+// git; quedan dentro de la APK, así que la APK es solo para ti (no la compartas).
+const KEEP = /^(GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET|YOUTUBE_API_KEY)$/;
+try {
+  const env = fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/).filter(l => { const m = l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=/); return m && KEEP.test(m[1]); });
+  if (env.length) fs.writeFileSync(path.join(stage, '.env'), env.join('\n') + '\n');
+  console.log(`Claves del .env incluidas: ${env.map(l => l.split('=')[0].trim()).join(', ') || 'ninguna'}`);
+} catch { console.log('Sin .env: la app no podrá vincular Google.'); }
 
 // módulos de producción, según npm (sin las dependencias de desarrollo)
 const list = execSync('npm ls --omit=dev --parseable --all', { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 })

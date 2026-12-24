@@ -1,7 +1,7 @@
 // Tonea completo en el teléfono, sin PC: arranca el motor (el servidor de Tonea con yt-dlp, dentro de la app) y abre
 // su interfaz. Las descargas van directo a la carpeta de música (la de Snaptube Audio si Android da permiso).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
@@ -124,6 +124,13 @@ export default function LocalTonea({ onUsePc }) {
         setSupportMultipleWindows={false} originWhitelist={['http://*', 'https://*']}
         injectedJavaScriptBeforeContentLoaded={"document.documentElement.classList.add('in-app', 'on-phone'); true;"}
         injectedJavaScript={INJECT} onMessage={onMessage}
+        // Lo que no es Tonea (google.com/device para vincular Google, enlaces de YouTube…) se abre en el navegador:
+        // Google no deja iniciar sesión dentro de una WebView.
+        onShouldStartLoadWithRequest={req => {
+          if (req.isTopFrame === false || req.url.startsWith(url) || req.url.startsWith('about:') || req.url.startsWith('blob:') || req.url.startsWith('data:')) return true;
+          if (/^https?:\/\//.test(req.url)) { Linking.openURL(req.url).catch(() => flash('No se pudo abrir el navegador.')); return false; }
+          return false;
+        }}
         onNavigationStateChange={n => setCanBack(n.canGoBack)}
         onContentProcessDidTerminate={() => web.current && web.current.reload()}
         startInLoadingState renderLoading={() => <View style={[s.fill, s.center]}><ActivityIndicator color={C.accent} size="large" /></View>}
