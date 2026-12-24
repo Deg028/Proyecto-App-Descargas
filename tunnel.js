@@ -1,7 +1,9 @@
 // Túnel de Cloudflare: da a Tonea una dirección https://… para usarla desde el teléfono fuera de casa y poder
 // instalarla como app de verdad (con HTTPS aparece en el menú «Compartir» del teléfono).
 // - Sin cuenta («túnel rápido»): dirección *.trycloudflare.com, que cambia cada vez que arranca.
-// - Con cuenta de Cloudflare y dominio propio: CLOUDFLARE_TUNNEL_TOKEN (y TONEA_PUBLIC_URL) en .env, dirección fija.
+// - Con cuenta de Cloudflare y dominio propio, dirección fija, de dos maneras:
+//   · túnel creado desde este PC (npm run tunel:fijo): CLOUDFLARE_TUNNEL_ID + CLOUDFLARE_TUNNEL_CRED + TONEA_PUBLIC_URL;
+//   · túnel creado en el panel de Cloudflare: CLOUDFLARE_TUNNEL_TOKEN + TONEA_PUBLIC_URL.
 // El PC no abre ningún puerto: cloudflared sale hacia Cloudflare y las visitas llegan por esa conexión. Tonea pide la
 // clave de acceso a todo lo que llega por el túnel, y los PIN de los perfiles siguen protegiendo cada cuenta.
 const { spawn } = require('child_process');
@@ -46,18 +48,28 @@ function killStale(pidFile) {
   } catch { /* ya no existe */ }
 }
 
-function start({ port, binDir, pidFile, onUrl = () => {} }) {
+function start({ port, binDir, pidFile, confDir, onUrl = () => {} }) {
   if (state.on) return state;
   if (pidFile) killStale(pidFile);
   const named = process.env.CLOUDFLARE_TUNNEL_TOKEN || '';
-  Object.assign(state, { on: true, mode: named ? 'fijo' : 'rapido' });
+  const local = !named && process.env.CLOUDFLARE_TUNNEL_ID ? { id: process.env.CLOUDFLARE_TUNNEL_ID, cred: process.env.CLOUDFLARE_TUNNEL_CRED || '' } : null;
+  const fixed = !!(named || local);
+  Object.assign(state, { on: true, mode: fixed ? 'fijo' : 'rapido' });
   stopping = false;
   const run = async () => {
-    Object.assign(state, { status: 'starting', error: '', url: named ? (process.env.TONEA_PUBLIC_URL || '').replace(/\/+$/, '') : '' });
+    Object.assign(state, { status: 'starting', error: '', url: fixed ? (process.env.TONEA_PUBLIC_URL || '').replace(/\/+$/, '') : '' });
     let exe;
     try { exe = await ensureBinary(binDir); } catch (e) { Object.assign(state, { status: 'error', error: e.message }); return later(); }
     // el token del túnel fijo va por variable de entorno, no en la línea de órdenes (que otros programas pueden leer)
-    const args = named ? ['tunnel', '--no-autoupdate', 'run'] : ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:' + port];
+    let args = named ? ['tunnel', '--no-autoupdate', 'run'] : ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:' + port];
+    if (local) {
+      // túnel creado desde este PC: las reglas van en un archivo de configuración (todo lo del dominio → Tonea)
+      const host = (process.env.TONEA_PUBLIC_URL || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      const yml = path.join(confDir || binDir, 'cloudflared-tonea.yml');
+      fs.writeFileSync(yml, [`tunnel: ${local.id}`, `credentials-file: ${JSON.stringify(local.cred)}`, 'ingress:',
+        ...(host ? [`  - hostname: ${host}`, `    service: http://127.0.0.1:${port}`] : []), host ? '  - service: http_status:404' : `  - service: http://127.0.0.1:${port}`, ''].join('\n'));
+      args = ['tunnel', '--no-autoupdate', '--config', yml, 'run', local.id];
+    }
     child = spawn(exe, args, { windowsHide: true, env: { ...process.env, TUNNEL_TOKEN: named } });
     if (pidFile && child.pid) { try { fs.writeFileSync(pidFile, String(child.pid)); } catch { /* sin disco */ } }
     let last = '';
@@ -66,8 +78,8 @@ function start({ port, binDir, pidFile, onUrl = () => {} }) {
         if (!line.trim()) continue;
         last = line.replace(/^\S+\s+(INF|ERR|WRN)\s+/, '').trim().slice(0, 200);
         const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i.exec(line);
-        if (m && !named && state.url !== m[0]) { state.url = m[0]; state.status = 'on'; retry = 0; onUrl(state.url); }
-        if (/Registered tunnel connection/i.test(line) && (named ? state.url : true)) { if (state.status !== 'on') { state.status = 'on'; retry = 0; if (state.url) onUrl(state.url); } }
+        if (m && !fixed && state.url !== m[0]) { state.url = m[0]; state.status = 'on'; retry = 0; onUrl(state.url); }
+        if (/Registered tunnel connection/i.test(line) && (fixed ? state.url : true)) { if (state.status !== 'on') { state.status = 'on'; retry = 0; if (state.url) onUrl(state.url); } }
       }
     };
     child.stdout.on('data', read); child.stderr.on('data', read);

@@ -294,6 +294,15 @@ const findCover = q => {
   if (!coverWait.has(q)) coverWait.set(q, api('/api/cover?' + q).then(r => r.cover || '').catch(() => { coverWait.delete(q); return ''; }));
   return coverWait.get(q);
 };
+// Una carátula cuadrada en un recuadro 16:9 se vería recortada: se muestra entera sobre su propia imagen difuminada.
+document.addEventListener('load', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.cover || !img.naturalWidth) return;
+  const box = img.parentElement, r = img.naturalWidth / img.naturalHeight;
+  const sq = r > 0.8 && r < 1.25 && box && box.clientWidth / Math.max(1, box.clientHeight) > 1.4;
+  img.classList.toggle('sq', !!sq);
+  if (box) { box.classList.toggle('sqbox', !!sq); box.style.setProperty('--sq', sq ? 'url("' + img.currentSrc.replace(/["\\]/g, '') + '")' : 'none'); }
+}, true);
 function noArt(img) { const box = img.parentElement; img.remove(); if (box) box.classList.add('noart'); }
 document.addEventListener('error', e => {
   const img = e.target;
@@ -650,17 +659,28 @@ function openWatch(r, from) {
   show('watch');
   $('#btnWatchBack').hidden = state.from !== 'browser';
   const id = r.id && ytId(r.url) ? r.id : ytId(r.url);
+  // proporción del video: mientras llega la de verdad, se adivina (Shorts verticales; temas «- Topic», carátula cuadrada)
+  setAspect(/\/shorts\//.test(r.url) ? 9 / 16 : / - (Topic|Tema)$/i.test(r.channel || '') ? 1 : 16 / 9, r.thumbnail);
   if (id) playYouTube(id, r.duration); else showPoster(r.thumbnail, 'Cargando…');
   if (r.title) loadRelated(r);
   else $('#wRelated').innerHTML = '';
   if (r.title) saveHistory(r);
   loadInfo(r);
 }
+// Videos que no son 16:9 (carátula cuadrada, Shorts verticales): el reproductor de YouTube se estrecha para que el
+// video se vea entero, centrado y con su imagen difuminada a los lados (si no, se vería solo una franja ampliada).
+function setAspect(ar, thumb) {
+  const wp = $('#wp'), narrow = ar > 0 && ar < 1.7;
+  wp.classList.toggle('narrow', narrow);
+  wp.style.setProperty('--ar', narrow ? String(ar) : '1.7778');
+  wp.style.setProperty('--wpbg', narrow && thumb ? 'url("' + String(thumb).replace(/["\\]/g, '') + '")' : 'none');
+}
 async function loadInfo(r) {
   try {
     const info = await api('/api/info?url=' + encodeURIComponent(r.url));
     if (wCur !== r) return;
     state.info = info;
+    if (info.aspect) setAspect(info.aspect, info.thumbnail || r.thumbnail);
     if (!r.title) { // enlace pegado: ahora sí sabemos qué es
       $('#wTitle').textContent = info.title;
       const rel = { ...r, title: info.title, channel: info.channel, channelUrl: info.channelUrl, thumbnail: info.thumbnail, duration: info.duration, id: info.id };

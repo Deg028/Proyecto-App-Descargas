@@ -105,7 +105,7 @@ const msgPage = (title, msg) => `<!doctype html><meta charset="utf-8"><meta name
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 const EXPOSED = !LOOPBACK.includes(HOST);
 // Túnel de Cloudflare (acceso por Internet con HTTPS): TONEA_TUNNEL=1 o --tunnel; con CLOUDFLARE_TUNNEL_TOKEN, túnel fijo.
-const TUNNEL = /^(1|true|si|sí)$/i.test(process.env.TONEA_TUNNEL || '') || !!process.env.CLOUDFLARE_TUNNEL_TOKEN;
+const TUNNEL = /^(1|true|si|sí)$/i.test(process.env.TONEA_TUNNEL || '') || !!process.env.CLOUDFLARE_TUNNEL_TOKEN || !!process.env.CLOUDFLARE_TUNNEL_ID;
 // La clave vive en la carpeta privada del usuario (fuera de data/, que puede ir a OneDrive). La de antes se mueve allí.
 const TOKEN_FILE = path.join(S.SECRET_DIR, 'token.txt'), OLD_TOKEN_FILE = path.join(DATA, 'token.txt');
 function loadToken() {
@@ -612,6 +612,8 @@ app.get('/api/info', async (req, res) => {
       channel: d.uploader || d.channel || '',
       duration: d.duration || 0,
       thumbnail: d.thumbnail || '',
+      // proporción del video (ancho/alto): los temas «- Topic» son la carátula cuadrada (1) y los Shorts, verticales
+      aspect: d.width && d.height ? Math.round(d.width / d.height * 1000) / 1000 : 0,
       site: d.extractor_key || '',
       heights,
       sizes,
@@ -1316,7 +1318,7 @@ function start() {
       if (EXPOSED) console.log('Accesible desde tu red local. Clave de acceso (para ?t=): ' + TOKEN);
       if (TUNNEL) {
         console.log('Abriendo el túnel de Cloudflare…');
-        tunnel.start({ port: PORT, binDir: BIN, pidFile: path.join(DATA, 'cloudflared.pid'), onUrl: u => console.log('Tonea por Internet (HTTPS): ' + u + '/?t=' + TOKEN) });
+        tunnel.start({ port: PORT, binDir: BIN, pidFile: path.join(DATA, 'cloudflared.pid'), confDir: S.SECRET_DIR, onUrl: u => console.log('Tonea por Internet (HTTPS): ' + u + '/?t=' + TOKEN) });
       }
       console.log('yt-dlp ' + (YTDLP_VERSION || 'no instalado') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : ''));
       setTimeout(autoUpdateDaily, 3000).unref();

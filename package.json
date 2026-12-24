@@ -15,7 +15,8 @@
     "app:lan": "electron . --lan",
     "app:movil": "electron . --size=390x844 --debug",
     "update-ytdlp": "node setup.js --update",
-    "app:internet": "electron . --lan --tunnel"
+    "app:internet": "electron . --lan --tunnel",
+    "tunel:fijo": "node scripts/tunel-fijo.js"
   },
   "dependencies": {
     "express": "^4.19.2",
