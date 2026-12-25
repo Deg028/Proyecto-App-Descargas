@@ -309,6 +309,24 @@ async function comments(id) {
 
 // Una lista o un mix de YouTube Music (para abrirlo como un álbum). Los mixes tipo radio (RDAMVM…, RDTMAK…) no son
 // listas fijas: se piden como «a continuación» de YouTube Music.
+// Tu biblioteca de YouTube Music (con sesión): «Canciones que te gustan» y tus listas, para verlas y descargarlas.
+async function library(cookie) {
+  if (!cookie) return [];
+  return cached('lib:' + keyOf(cookie), async () => {
+    const yt = await youtubeFor(cookie), items = [];
+    try {
+      const lib = await yt.music.getLibrary(), memo = lib.page && lib.page.contents_memo;
+      for (const n of [...((memo && memo.get('MusicTwoRowItem')) || []), ...((memo && memo.get('MusicResponsiveListItem')) || [])]) {
+        const v = homeItem(n);
+        if (v && v.kind === 'playlist' && v.id && !items.some(x => x.id === v.id)) items.push(v);
+      }
+    } catch (e) { console.warn('YouTube Music (biblioteca):', e.message); }
+    const liked = items.findIndex(x => x.id === 'LM');
+    const lm = liked >= 0 ? items.splice(liked, 1)[0] : { kind: 'playlist', id: 'LM', thumbnail: '' };
+    items.unshift({ ...lm, title: 'Canciones que te gustan', artist: 'Tu biblioteca' });
+    return items.slice(0, 40);
+  });
+}
 async function getList(id, cookie) {
   return cached('l:' + id + ':' + (cookie ? keyOf(cookie) : '-'), async () => {
     const yt = await youtubeFor(cookie);
@@ -359,4 +377,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, library, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics };

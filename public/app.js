@@ -538,12 +538,22 @@ const ytmCards = (name, items) => { lists[name] = items; return items.map((x, i)
   return `<button class="acard" ${list ? 'data-album' : 'data-song'}="${name}:${i}"><span class="acover">${coverImg(x.thumbnail, list ? {} : { vid: x.id, title: x.title, artist: (x.artists || [])[0] })}</span>
     <span class="t">${esc(x.title)}</span>${sub ? `<span class="m">${esc(sub)}</span>` : ''}</button>`;
 }).join(''); };
-// Sin sesión de YouTube Music: en la app del teléfono se ofrece iniciarla (la ventana de Google la abre la app).
-const canYtmLogin = () => document.documentElement.classList.contains('on-phone') && !!window.ReactNativeWebView;
+// Sin sesión de YouTube Music: en la app del teléfono y en la de escritorio se ofrece iniciarla (la ventana de
+// Google la abre la app). En el navegador no se puede: se dice dónde hacerlo.
+const ytmPhone = () => document.documentElement.classList.contains('on-phone') && !!window.ReactNativeWebView;
+const ytmDesktop = () => !!(window.tonea && window.tonea.ytm);
+const canYtmLogin = () => ytmPhone() || ytmDesktop();
+window.toneaYtmLogin = async () => {
+  if (ytmPhone()) return window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ytm-login' }));
+  if (!ytmDesktop()) return;
+  const cookie = await window.tonea.ytm.login().catch(() => '');
+  if (cookie) window.toneaYtmCookie(cookie);
+};
 function ytmLoginBox() {
-  if (!canYtmLogin()) return '';
-  if (!account.user) return `<div class="ytm-login"><b>Tus recomendaciones de YouTube Music</b><p class="muted small">Abre tu perfil para iniciar sesión en YouTube Music y ver aquí tus mixes y selecciones.</p></div>`;
-  return `<div class="ytm-login"><b>Tus recomendaciones de YouTube Music</b><p class="muted small">Inicia sesión una vez y aquí aparecen tus «Selecciones rápidas», tus mixes y lo que escuchas, como en music.youtube.com. La sesión se guarda cifrada en este teléfono.</p><button class="btn primary" data-ytm="login">Iniciar sesión en YouTube Music</button></div>`;
+  const head = '<b>Tu cuenta de YouTube Music</b>';
+  if (!canYtmLogin()) return `<div class="ytm-login">${head}<p class="muted small">Para ver aquí tus mixes, tus selecciones y tu biblioteca, inicia sesión en YouTube Music desde la app de Tonea del PC o del teléfono.</p></div>`;
+  if (!account.user) return `<div class="ytm-login">${head}<p class="muted small">Crea o abre tu perfil (arriba a la derecha) para iniciar sesión en YouTube Music y ver aquí tus mixes, tus selecciones y tu biblioteca.</p></div>`;
+  return `<div class="ytm-login">${head}<p class="muted small">Inicia sesión una vez y aquí aparecen tus «Selecciones rápidas», tus mixes, lo que escuchas y tu biblioteca (canciones que te gustan y tus listas, para descargarlas), como en music.youtube.com. La sesión se guarda cifrada en este ${ytmPhone() ? 'teléfono' : 'equipo'}.</p><button class="btn primary" data-ytm="login">Iniciar sesión en YouTube Music</button></div>`;
 }
 // La app del teléfono llama a esto con la cookie de music.youtube.com cuando terminas de iniciar sesión.
 window.toneaYtmCookie = async cookie => {
@@ -560,9 +570,10 @@ async function loadMusicHome() {
   try {
     const e = await api('/api/music/explore'), h = await mine;
     if (feedKey !== 'music') return;
-    const personal = h && h.sections && h.sections.length
+    const lib = h && h.library && h.library.length ? `<h2 class="sub-title">Tu biblioteca<small class="muted"> · YouTube Music</small></h2><div class="shelf ytm-shelf">${ytmCards('ytmLib', h.library)}</div>` : '';
+    const personal = lib + (h && h.sections && h.sections.length
       ? h.sections.map((s, k) => `<h2 class="sub-title">${esc(s.title)}${s.strapline ? `<small class="muted"> · ${esc(s.strapline)}</small>` : ''}</h2><div class="shelf ytm-shelf">${ytmCards('ytm' + k, s.items)}</div>`).join('')
-      : h && h.login ? (h.error ? `<p class="error">${esc(h.error)}</p>` : '') : ytmLoginBox();
+      : h && h.login ? (h.error ? `<p class="error">${esc(h.error)}</p>` : '') : ytmLoginBox());
     box.innerHTML = personal +
       (e.albums.length ? `<h2 class="sub-title">Álbumes y sencillos nuevos</h2><div class="agrid">${albumCards('mAlbums', e.albums)}</div>` : '') +
       (e.trending.length ? `<h2 class="sub-title">Canciones en tendencia</h2><div class="tracks cols">${songRows('mTrend', e.trending)}</div>` : '') +
@@ -1521,7 +1532,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.song) { const s = item('song'); if (s) return openWatch(songToWatch(s), currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.qdl) { const s = item('qdl'); if (s) return quickAudio([s]); }
   if (t.dataset.album) { const a = item('album'); if (a) return openAlbum(a.id); }
-  if (t.dataset.ytm === 'login' && canYtmLogin()) return window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ytm-login' }));
+  if (t.dataset.ytm === 'login' && canYtmLogin()) return window.toneaYtmLogin();
   if (t.dataset.artist) { const a = item('artist'); if (a) return openArtist(a.id); }
   if (t.dataset.st) return lastQuery && search(lastQuery, t.dataset.st);
   if (t.dataset.alfmt) { state.af = t.dataset.alfmt; return renderAlbumFmt(); }

@@ -94,6 +94,32 @@ function setupPlayer(win) {
   win.on('close', e => {
     if (song.playing && !app.isQuitting) { e.preventDefault(); win.hide(); tray.displayBalloon && tray.displayBalloon({ title: 'Tonea sigue sonando', content: 'Está en la bandeja del sistema. Clic derecho en el icono para controlarla o salir.' }); }
   });
+  // YouTube Music: se inicia sesión en una ventana propia (con su sesión aparte) y se devuelve la cookie de
+  // music.youtube.com para que Tonea vea tu inicio, tus mixes y tu biblioteca. Con el identificador de Firefox:
+  // Google rechaza más a menudo los inicios de sesión en ventanas de Chromium incrustado.
+  const YTM_LOGIN = 'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=' + encodeURIComponent('https://music.youtube.com/');
+  const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+  const ytmSes = () => { const s = session.fromPartition('persist:tonea-ytm'); s.setUserAgent(FIREFOX_UA); return s; };
+  let ytmWin = null;
+  ipcMain.handle('ytm-login', () => new Promise(resolve => {
+    if (ytmWin && !ytmWin.isDestroyed()) { ytmWin.focus(); return resolve(''); }
+    const ses = ytmSes();
+    const w = ytmWin = new BrowserWindow({ parent: win, width: 500, height: 720, title: 'Iniciar sesión en YouTube Music', autoHideMenuBar: true, backgroundColor: '#ffffff', webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false } });
+    let done = false;
+    const finish = v => { if (done) return; done = true; resolve(v); if (!w.isDestroyed()) w.close(); };
+    const check = async url => {
+      if (!/^https:\/\/music\.youtube\.com\//.test(url)) return;
+      const list = await ses.cookies.get({ url: 'https://music.youtube.com' });
+      if (list.some(c => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID')) finish(list.map(c => c.name + '=' + c.value).join('; '));
+    };
+    w.webContents.on('did-navigate', (_e, url) => check(url));
+    w.webContents.on('did-navigate-in-page', (_e, url) => check(url));
+    w.webContents.setWindowOpenHandler(({ url }) => { if (isHttp(url)) w.loadURL(url); return { action: 'deny' }; });
+    w.on('closed', () => { ytmWin = null; finish(''); });
+    w.loadURL(YTM_LOGIN);
+  }));
+  // al cerrar la sesión en Tonea también se borra la de esa ventana
+  ipcMain.handle('ytm-logout', () => ytmSes().clearStorageData().then(() => true, () => false));
   ipcMain.handle('player-mini', (_e, on) => {
     if (on) {
       if (!normal) normal = win.getBounds();

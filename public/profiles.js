@@ -254,11 +254,12 @@ function renderAccount() {
     <div class="g-row"><button class="btn outline" data-g="switch">Cambiar de perfil</button><button class="btn outline" data-g="edit-me">Editar perfil</button></div>
     <span class="label">Google</span>${g}${ytmAccount(u)}</div>`;
 }
-// YouTube Music (tus recomendaciones en Música): la sesión se inicia desde la app del teléfono.
+// YouTube Music (tus recomendaciones y tu biblioteca en Música): la sesión se inicia desde la app del teléfono o la
+// de escritorio; en el navegador se dice dónde hacerlo.
 function ytmAccount(u) {
-  if (u.ytm) return `<span class="label">YouTube Music</span><div class="acct-g"><span>Sesión iniciada: tus recomendaciones aparecen en <b>Música</b>.</span><button class="btn outline" data-g="ytm-logout">Cerrar sesión</button></div>`;
-  if (typeof canYtmLogin === 'function' && canYtmLogin()) return `<span class="label">YouTube Music</span><p class="muted small">Inicia sesión para ver en Música tus mixes y selecciones de YouTube Music.</p><button class="btn outline" data-g="ytm-login">Iniciar sesión en YouTube Music</button>`;
-  return '';
+  if (u.ytm) return `<span class="label">YouTube Music</span><div class="acct-g"><span>Sesión iniciada: tus recomendaciones y tu biblioteca aparecen en <b>Música</b>.</span><button class="btn outline" data-g="ytm-logout">Cerrar sesión</button></div>`;
+  if (typeof canYtmLogin === 'function' && canYtmLogin()) return `<span class="label">YouTube Music</span><p class="muted small">Inicia sesión para ver en Música tus mixes, tus selecciones y tu biblioteca de YouTube Music (canciones que te gustan y tus listas).</p><button class="btn outline" data-g="ytm-login">Iniciar sesión en YouTube Music</button>`;
+  return `<span class="label">YouTube Music</span><p class="muted small">Para conectar tu cuenta de YouTube Music, abre este perfil en la app de Tonea del PC o del teléfono.</p>`;
 }
 async function linkGoogle() {
   try {
@@ -330,8 +331,9 @@ function initProfiles() {
     if (g === 'switch') return switchProfile();
     if (g === 'link') return linkGoogle();
     if (g === 'cancel-link') { account.link = null; return renderAccount(); }
-    if (g === 'ytm-login') return window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ytm-login' }));
+    if (g === 'ytm-login') return window.toneaYtmLogin && window.toneaYtmLogin();
     if (g === 'ytm-logout') {
+      if (window.tonea && window.tonea.ytm) window.tonea.ytm.logout();
       api('/api/profiles/me/ytm', { method: 'DELETE' }).then(() => { toast('Sesión de YouTube Music cerrada'); return loadAccount(false); })
         .then(() => { renderAccount(); if (typeof feedKey !== 'undefined' && feedKey === 'music') loadMusicHome(); }).catch(e => toast(e.message));
       return;

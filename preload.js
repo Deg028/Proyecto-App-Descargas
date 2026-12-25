@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('tonea', {
   isElectron: true, platform: process.platform,
+  // YouTube Music: iniciar sesión en una ventana propia (devuelve la cookie, o '' si se cierra) y borrar esa sesión
+  ytm: { login: () => ipcRenderer.invoke('ytm-login'), logout: () => ipcRenderer.invoke('ytm-logout') },
   // reproductor: estado para la bandeja, órdenes desde la bandeja y mini reproductor
   player: {
     state: s => ipcRenderer.send('player-state', s),

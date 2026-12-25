@@ -1092,7 +1092,7 @@ app.get('/api/music/album/:id', musicRoute(req => {
 app.get('/api/music/home', musicRoute(async req => {
   const cookie = ytmCookie(req);
   if (!cookie) return { login: false, sections: [] };
-  try { return { login: true, sections: await ytm.home(cookie) }; }
+  try { const [sections, library] = await Promise.all([ytm.home(cookie), ytm.library(cookie).catch(() => [])]); return { login: true, sections, library }; }
   catch (e) { console.warn('YouTube Music (inicio):', e.message); return { login: true, error: 'YouTube Music no respondió con tu sesión. Si sigue pasando, vuelve a iniciar sesión.', sections: [] }; }
 }));
 app.get('/api/music/artist/:id', musicRoute(req => ytm.getArtist(String(req.params.id).slice(0, 64))));
