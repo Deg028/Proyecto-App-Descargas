@@ -89,6 +89,10 @@ const ICONS = {
   lyrics: '<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>',
   queue: '<path d="M3 6h13M3 12h13M3 18h8"/><path d="M17 15v6l4-3z" fill="currentColor"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  shorts: '<rect x="6" y="2.5" width="12" height="19" rx="4"/><path d="M10.5 9.3v5.4l4.3-2.7z"/>',
   mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="12" width="7" height="5" rx="1" fill="currentColor"/>',
   grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>',
@@ -385,6 +389,7 @@ const loading = '<div class="empty"><span class="spin"></span><p>Cargando…</p>
 /* ============ inicio: categorías, tendencias y artistas ============ */
 const CATS = [
   { id: 'trend', name: 'Tendencias', icon: 'trend', q: 'tendencias de hoy', title: 'Tendencias ahora', sub: 'Lo más visto hoy en YouTube' },
+  { id: 'shorts', name: 'Shorts', icon: 'shorts', q: 'shorts', title: 'Shorts', sub: 'Toca uno y desliza para pasar al siguiente' },
   { id: 'music', name: 'Música', icon: 'music', title: 'Novedades de YouTube Music', sub: '' },
   { id: 'games', name: 'Videojuegos', icon: 'gamepad', q: 'videojuegos gameplay', title: 'Videojuegos', sub: 'Partidas y novedades' },
   { id: 'news', name: 'Noticias', icon: 'news', q: 'noticias de hoy', title: 'Noticias', sub: 'Lo último de hoy' },
@@ -411,7 +416,7 @@ function markFeed(key, title, sub) {
   $('#songsBox').hidden = music || !(lists.homeSongs || []).length;
 }
 async function loadFeed(key, q, title, sub) {
-  markFeed(key, title, sub); $('#feed').innerHTML = loading;
+  markFeed(key, title, sub); $('#feed').innerHTML = loading; $('#feed').classList.remove('sgrid');
   // En Tendencias va primero lo tuyo: tu inicio de YouTube (con sesión), lo nuevo de tus suscripciones o de tus
   // canales y artistas. Si hay algo tuyo, solo eso (sin los videos genéricos de invitado).
   const mine = key === 'trend' ? loadForYou() : null;
@@ -427,16 +432,19 @@ async function loadFeed(key, q, title, sub) {
       lists.feedHist = fy.history || [];
       const hist = lists.feedHist.length ? `<div class="feed-hist"><h2 class="sub-title">Seguir viendo</h2><div class="shelf">${lists.feedHist.map((r, i) => `
         <button class="acard hcard" data-watch="feedHist:${i}"><span class="acover wide">${coverImg(r.thumbnail, { vid: r.id })}${r.duration ? `<span class="vdur">${fmtDur(r.duration)}</span>` : ''}</span><span class="t">${esc(r.title)}</span><span class="m">${esc(r.channel || '')}</span></button>`).join('')}</div></div>` : '';
-      $('#feed').innerHTML = hist + cards('feed', fy.results);
+      $('#feed').innerHTML = hist + cards('feed', fy.results.filter(r => !isShort(r)));
       paintIcons($('#feed'));
+      addShortsShelf(key, q, fy.results.filter(isShort));
       return;
     }
   }
   try {
     const general = await generalP;
     if (feedKey !== key) return;
-    $('#feed').innerHTML = general.length ? cards('feed', general) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
+    const vids = general.filter(r => !isShort(r));
+    $('#feed').innerHTML = vids.length ? cards('feed', vids) : '<div class="empty"><p>No hay videos en esta categoría ahora mismo.</p></div>';
     paintIcons($('#feed'));
+    addShortsShelf(key, q, general.filter(isShort));
   } catch (e) { if (feedKey !== key) return; $('#feed').innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
 }
 // Fuentes de «para ti»: los canales que sigues en Tonea, los artistas con más canciones en tu biblioteca y (en el
@@ -480,6 +488,7 @@ function renderSubs() {
 function runFeed(key) {
   if (key.startsWith('sub:')) { const s = getSubs()[+key.slice(4)]; if (s) loadFeed(key, s.name, s.name, 'Videos del canal'); return; }
   if (key === 'music') return loadMusicHome();
+  if (key === 'shorts') return loadShortsFeed();
   const c = CATS.find(x => x.id === key); if (c) loadFeed(c.id, c.q, c.title, c.sub);
 }
 // «Canciones del momento»: estante con las primeras en tendencia de YouTube Music, con descarga rápida.
@@ -696,6 +705,7 @@ function renderHistory() {
 let wCur = null;
 function openWatch(r, from) {
   if (!isUrl(r.url)) return toast('Pega un enlace que empiece por http:// o https://');
+  if (!r.asVideo && isShort(r) && ytId(r.url)) { if (r.title) saveHistory(r); return openShorts([r], 0); }
   if (from) state.from = from;
   wCur = r; state.info = null;
   $('#wTitle').textContent = r.title || 'Leyendo el enlace…';
@@ -1249,6 +1259,11 @@ paintLoop(); paintCine();
 /* ---- comentarios de YouTube ---- */
 let cmTok = 0;
 function resetComments() { $('#wComments').hidden = true; $('#wComments').classList.remove('open'); $('#cmHead').setAttribute('aria-expanded', 'false'); $('#cmList').innerHTML = ''; $('#cmCount').textContent = ''; }
+const cmHtml = x => '<div class="cm">' +
+  (x.avatar ? '<img class="cm-av" src="' + esc(x.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cm-av"></span>') +
+  '<div class="cm-body"><div class="cm-meta"><b>' + esc(x.author) + '</b>' + (x.owner ? '<span class="cm-badge">Autor</span>' : '') + (x.pinned ? '<span class="cm-badge">Fijado</span>' : '') + '<span class="muted">' + esc(x.time) + '</span></div>' +
+  '<p class="cm-text">' + linkify(x.text) + '</p>' +
+  '<div class="cm-foot muted small">' + (x.likes ? '<span>' + ic('thumb') + esc(x.likes) + '</span>' : '') + (x.replies && x.replies !== '0' ? '<span>' + esc(x.replies) + ' respuestas</span>' : '') + '</div></div></div>';
 async function loadComments(id) {
   const tok = ++cmTok;
   resetComments();
@@ -1259,11 +1274,7 @@ async function loadComments(id) {
     $('#wComments').hidden = false;
     if (c.disabled || !c.items.length) { $('#cmCount').textContent = 'Desactivados'; $('#cmList').innerHTML = '<p class="muted small">Los comentarios de este video están desactivados.</p>'; return; }
     $('#cmCount').textContent = c.count;
-    $('#cmList').innerHTML = c.items.map(x => '<div class="cm">' +
-      (x.avatar ? '<img class="cm-av" src="' + esc(x.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cm-av"></span>') +
-      '<div class="cm-body"><div class="cm-meta"><b>' + esc(x.author) + '</b>' + (x.owner ? '<span class="cm-badge">Autor</span>' : '') + (x.pinned ? '<span class="cm-badge">Fijado</span>' : '') + '<span class="muted">' + esc(x.time) + '</span></div>' +
-      '<p class="cm-text">' + linkify(x.text) + '</p>' +
-      '<div class="cm-foot muted small">' + (x.likes ? '<span>' + ic('thumb') + esc(x.likes) + '</span>' : '') + (x.replies && x.replies !== '0' ? '<span>' + esc(x.replies) + ' respuestas</span>' : '') + '</div></div></div>').join('');
+    $('#cmList').innerHTML = c.items.map(cmHtml).join('');
     paintIcons($('#cmList'));
   } catch { if (tok === cmTok) resetComments(); }
 }
@@ -1496,6 +1507,9 @@ document.addEventListener('click', async ev => {
   if (t.dataset.go) return show(t.dataset.go);
   if (t.dataset.view) return show(t.dataset.view);
   if (t.dataset.watch) { const [name, i] = t.dataset.watch.split(':'), r = lists[name][+i]; if (r) return openWatch(r, currentView === 'watch' ? undefined : currentView); }
+  if (t.dataset.short) { const [name, i] = t.dataset.short.split(':'); return openShorts(lists[name] || [], +i); }
+  if (t.dataset.shgrab) { const [name, i] = t.dataset.shgrab.split(':'), r = (lists[name] || [])[+i]; if (r) return window.toneaShared(r.url); }
+  if (t.dataset.shscroll) { const row = t.parentNode.querySelector('.shorts-row'); return row.scrollBy({ left: +t.dataset.shscroll * row.clientWidth * 0.85, behavior: 'smooth' }); }
   if (t.dataset.feed) { if (currentView !== feedView()) show(feedView()); return runFeed(t.dataset.feed); }
   if (t.dataset.asearch) { inp.value = t.dataset.asearch; $('#btnClear').hidden = false; return search(t.dataset.asearch, 'song'); }
   const item = attr => { const [name, i] = t.dataset[attr].split(':'); return (lists[name] || [])[+i]; };
@@ -1726,6 +1740,294 @@ function loadHealth(warn) {
   }).catch(() => {});
 }
 loadHealth(true);
+
+/* ============ Shorts: estante de miniaturas verticales y visor a pantalla completa ============ */
+// Como en YouTube, los Shorts no se ven como un video más: el estante (y el apartado «Shorts») muestra miniaturas
+// verticales que se deslizan de lado, y al tocar una se abre el visor: un short por pantalla, que se repite, con los
+// botones a un lado y el canal y el título abajo. El siguiente sale al deslizar hacia arriba (o con las flechas, la
+// rueda del ratón o el teclado) y no se acaban: son la cadena de shorts relacionados que usa YouTube.
+function isShort(r) { return !!(r && (r.short || /youtube\.com\/shorts\//.test(r.url || ''))); }
+function shortId(r) { return ytId(r.url) || (/^[\w-]{11}$/.test(r.id || '') ? r.id : ''); }
+const shortPoster = (r, cls) => { const id = shortId(r); return '<img' + (cls ? ' class="' + cls + '"' : '') + ' src="' + esc(r.thumbnail || 'https://i.ytimg.com/vi/' + id + '/frame0.jpg') + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'https://i.ytimg.com/vi/' + esc(id) + '/hqdefault.jpg\'">'; };
+function shortCards(name, items) {
+  lists[name] = items;
+  return items.map((r, i) => '<div class="shcard">' +
+    '<button class="shthumb" data-short="' + name + ':' + i + '" aria-label="Ver el short ' + esc(r.title) + '">' + shortPoster(r) + (r.fresh ? '<span class="sh-new">Nuevo</span>' : '') + '</button>' +
+    '<div class="shmeta"><button class="shtxt" data-short="' + name + ':' + i + '" tabindex="-1" aria-hidden="true"><span class="t">' + esc(r.title) + '</span>' +
+    (r.views ? '<span class="m">' + fmtCount(r.views) + ' vistas</span>' : r.channel ? '<span class="m">' + esc(r.channel) + '</span>' : '') + '</button>' +
+    '<button class="shmore" data-shgrab="' + name + ':' + i + '" aria-label="Descargar ' + esc(r.title) + '" title="Descargar">' + ic('download') + '</button></div></div>').join('');
+}
+function shelfArrows(row) {
+  const w = row.parentNode, max = row.scrollWidth - row.clientWidth - 4;
+  w.querySelector('.prev').hidden = row.scrollLeft <= 4;
+  w.querySelector('.next').hidden = row.scrollLeft >= max;
+}
+document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('shorts-row')) shelfArrows(e.target); }, true);
+// Estante de Shorts dentro del feed (después de la primera tanda de videos): los que trajo el feed y los del
+// buscador de YouTube para esa categoría (en «Para ti», con tu sesión, los de tu inicio de YouTube).
+let shelfTok = 0;
+async function addShortsShelf(key, q, fromFeed) {
+  const tok = ++shelfTok, items = [], seen = new Set();
+  const add = r => { const id = shortId(r); if (id && !seen.has(id)) { seen.add(id); items.push({ ...r, id }); } };
+  (fromFeed || []).forEach(add);
+  try {
+    const mine = key === 'trend' && account.user && account.user.ytm;
+    const r = await api('/api/shorts?' + new URLSearchParams({ q: key === 'trend' ? 'shorts tendencias' : key.startsWith('sub:') ? q + ' shorts' : q, ...(mine ? { mine: 1 } : {}) }));
+    r.items.forEach(add);
+  } catch {}
+  if (tok !== shelfTok || feedKey !== key || !items.length) return;
+  const feed = $('#feed'), all = $$('.vcard', feed);
+  const html = '<section class="shorts-shelf" aria-label="Shorts"><div class="sh-head"><i class="sh-ic" data-icon="shorts"></i><h2>Shorts</h2></div>' +
+    '<div class="sh-wrap"><button class="sh-arrow prev" data-shscroll="-1" aria-label="Shorts anteriores" hidden>' + ic('left') + '</button>' +
+    '<div class="shorts-row">' + shortCards('shelfShorts', items.slice(0, 24)) + '</div>' +
+    '<button class="sh-arrow next" data-shscroll="1" aria-label="Más Shorts">' + ic('right') + '</button></div></section>';
+  if (all.length > 6) all[6].insertAdjacentHTML('beforebegin', html); else feed.insertAdjacentHTML('beforeend', html);
+  const sec = $('.shorts-shelf', feed);
+  paintIcons(sec);
+  requestAnimationFrame(() => shelfArrows($('.shorts-row', sec)));
+}
+// El apartado «Shorts»: todas las miniaturas verticales en cuadrícula.
+async function loadShortsFeed() {
+  const c = CATS.find(x => x.id === 'shorts');
+  markFeed('shorts', c.title, c.sub);
+  const feed = $('#feed'); feed.classList.add('sgrid'); feed.innerHTML = loading;
+  try {
+    const mine = account.user && account.user.ytm;
+    const r = await api('/api/shorts?' + new URLSearchParams({ q: 'shorts', ...(mine ? { mine: 1 } : {}) }));
+    if (feedKey !== 'shorts') return;
+    feed.innerHTML = r.items.length ? shortCards('feedShorts', r.items) : '<div class="empty"><p>No hay Shorts ahora mismo.</p></div>';
+    paintIcons(feed);
+  } catch (e) { if (feedKey !== 'shorts') return; feed.innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
+}
+
+/* ---- el visor ---- */
+const shv = { items: [], i: -1, seed: '', next: '', done: false, more: null, yt: null, mode: 'yt', cur: '', timer: 0, dog: 0, muted: store.get('shv.muted', false), cm: false, after: null, wheel: 0 };
+const shvRoot = $('#shorts'), shvFeed = $('#shvFeed'), shvVid = $('#shvVideo');
+const shvSlide = i => $('.shv-slide[data-i="' + i + '"]', shvFeed);
+const shvHandle = r => { const m = /\/(@[^/?#]+)/.exec(r.channelUrl || ''); return m ? decodeURIComponent(m[1]) : r.channel || ''; };
+function shvSlideHtml(r, i) {
+  return '<section class="shv-slide" data-i="' + i + '"><div class="shv-frame"><div class="shv-clip">' + shortPoster(r, 'shv-poster') +
+    '<button class="shv-tap" data-shv="toggle" aria-label="Pausar o reproducir"></button>' +
+    '<span class="spin shv-spin"></span><span class="shv-paused" aria-hidden="true">' + ic('play') + '</span>' +
+    '<p class="shv-err">Este short no se puede ver aquí.<br>Puedes descargarlo con el botón de la derecha.</p>' +
+    '<div class="shv-top"><button class="shv-ctl" data-shv="toggle" aria-label="Pausar o reproducir">' + ic('pause') + '</button>' +
+    '<button class="shv-ctl" data-shv="mute" aria-label="Silenciar">' + ic(shv.muted ? 'mute' : 'volume') + '</button></div>' +
+    '<div class="shv-info"><div class="shv-chan">' + chanAv(r.channel, r.channelUrl, 'shv-av') + '<b>' + esc(shvHandle(r)) + '</b></div><p class="shv-title">' + esc(r.title || '') + '</p></div>' +
+    '<div class="shv-bar" data-shv="seek" role="slider" aria-label="Avance del short"><i></i></div></div>' +
+    '<div class="shv-rail">' +
+    '<button data-shv="dl" aria-label="Descargar">' + ic('download') + '<span>Descargar</span></button>' +
+    '<button data-shv="cm" aria-label="Comentarios">' + ic('chat2') + '<span>Comentarios</span></button>' +
+    '<button data-shv="share" aria-label="Compartir">' + ic('share') + '<span>Compartir</span></button>' +
+    '<button data-shv="video" aria-label="Ver como video">' + ic('video') + '<span>Ver video</span></button>' +
+    '</div></div></section>';
+}
+// añade shorts al final (sin repetir); devuelve cuántos entraron
+function shvAppend(list) {
+  const seen = new Set(shv.items.map(r => r.id)), add = [];
+  for (const r of list || []) { const id = shortId(r); if (id && !seen.has(id)) { seen.add(id); add.push({ ...r, id, url: r.url || 'https://www.youtube.com/shorts/' + id }); } }
+  if (!add.length) return 0;
+  const start = shv.items.length;
+  shv.items.push(...add);
+  shvFeed.insertAdjacentHTML('beforeend', add.map((r, k) => shvSlideHtml(r, start + k)).join(''));
+  for (let k = 0; k < add.length; k++) shvIO.observe(shvSlide(start + k));
+  paintIcons(shvFeed);
+  return add.length;
+}
+// más shorts relacionados cuando quedan pocos por delante
+async function shvMore(tries = 0) {
+  if (shv.more || shv.done || !shv.seed || tries > 3) return;
+  const seed = shv.seed;
+  shv.more = api('/api/shorts/seq?' + (shv.next ? 'next=' + encodeURIComponent(shv.next) : 'id=' + seed)).catch(() => null);
+  const r = await shv.more;
+  shv.more = null;
+  if (shv.seed !== seed) return;
+  if (!r) { shv.done = true; return; }
+  shv.next = r.next || '';
+  if (!shv.next) shv.done = true;
+  if (!shvAppend(r.items) || shv.items.length - shv.i < 4) shvMore(tries + 1);
+}
+// cuál se ve: el que ocupa la pantalla
+const shvIO = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) shvActivate(+e.target.dataset.i); }, { root: shvFeed, threshold: 0.6 });
+let shvMoveT = 0;
+shvFeed.addEventListener('scroll', () => { shvRoot.classList.add('moving'); clearTimeout(shvMoveT); shvMoveT = setTimeout(() => shvRoot.classList.remove('moving'), 140); }, { passive: true });
+// con el ratón, cada giro de la rueda pasa un short entero (como en YouTube)
+shvFeed.addEventListener('wheel', e => {
+  if (Math.abs(e.deltaY) < 4) return;
+  e.preventDefault();
+  if (Date.now() - shv.wheel < 450) return;
+  shv.wheel = Date.now(); shvGo(e.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+function shvGo(d) {
+  const n = Math.max(0, Math.min(shv.items.length - 1, shv.i + d));
+  if (n !== shv.i) shvFeed.scrollTo({ top: n * shvFeed.clientHeight, behavior: 'smooth' });
+}
+function openShorts(items, i = 0) {
+  const list = (items || []).slice(i).filter(r => shortId(r));
+  if (!list.length) return;
+  if (window.player) player.pause();
+  try { W.pause(); } catch {}
+  shvIO.disconnect();
+  shv.items = []; shv.i = -1; shv.next = ''; shv.done = false; shv.more = null; shv.seed = shortId(list[0]);
+  shvFeed.innerHTML = '';
+  shvRoot.hidden = false; document.body.classList.add('shv-open'); document.documentElement.classList.add('shv-lock');
+  shvCm(false);
+  shvAppend(list);
+  shvFeed.scrollTop = 0;
+  if (!history.state || !history.state.shorts) history.pushState({ shorts: 1 }, '');
+  shvActivate(0);
+  clearInterval(shv.timer); shv.timer = setInterval(shvPaint, 250);
+  if (!list[0].title || !list[0].channel) fillShort(shv.items[0]);   // abierto desde un enlace: faltan el título y el canal
+  if (shv.items.length < 5) shvMore();
+  $('#shvClose').focus();
+}
+async function fillShort(r) {
+  try {
+    const m = await api('/api/shorts/one/' + r.id);
+    Object.assign(r, { title: r.title || m.title, channel: r.channel || m.channel, channelUrl: r.channelUrl || m.channelUrl });
+    const el = shvSlide(shv.items.indexOf(r));
+    if (el) { $('.shv-title', el).textContent = r.title; $('.shv-chan', el).innerHTML = chanAv(r.channel, r.channelUrl, 'shv-av') + '<b>' + esc(shvHandle(r)) + '</b>'; }
+  } catch {}
+}
+function closeShorts() {
+  shvRoot.hidden = true; document.body.classList.remove('shv-open'); document.documentElement.classList.remove('shv-lock');
+  shvRoot.classList.remove('live', 'paused', 'moving');
+  shv.seed = ''; shv.cur = ''; shv.i = -1; clearInterval(shv.timer); clearTimeout(shv.dog);
+  try { if (shv.yt && shv.yt.stopVideo) shv.yt.stopVideo(); } catch {}
+  shvVid.pause(); shvVid.removeAttribute('src'); shvVid.load();
+  shvIO.disconnect(); shvFeed.innerHTML = ''; shvCm(false);
+  const fn = shv.after; shv.after = null;
+  if (fn) fn();
+}
+// salir del visor (con el botón Atrás del teléfono también): se cierra al volver en el historial
+function shvLeave(fn) { shv.after = fn || null; if (history.state && history.state.shorts) history.back(); else closeShorts(); }
+addEventListener('popstate', () => { if (!shvRoot.hidden) closeShorts(); });
+$('#shvClose').addEventListener('click', () => shvLeave());
+
+function shvActivate(i) {
+  if (i === shv.i || !shv.items[i]) return;
+  const old = shvSlide(shv.i); if (old) old.classList.remove('on', 'err');
+  shv.i = i;
+  const r = shv.items[i], el = shvSlide(i);
+  el.classList.add('on');
+  shvRoot.classList.remove('live', 'paused');
+  shvRoot.style.setProperty('--amb', 'url("' + String(r.thumbnail || 'https://i.ytimg.com/vi/' + r.id + '/frame0.jpg').replace(/["\\]/g, '') + '")');
+  $('#shvUp').disabled = i === 0;
+  if (shv.cm) shvCm(true);
+  if (shv.items.length - i < 4) shvMore();
+  shvPlay(r);
+}
+// reproductor: el de YouTube incrustado (uno solo, que cambia de short) o, si YouTube no deja, el enlace directo
+const S = {
+  yt: () => shv.mode === 'yt' && shv.yt && shv.yt.getPlayerState,
+  play() { if (S.yt()) shv.yt.playVideo(); else if (shv.mode === 'direct') shvVid.play().catch(() => {}); },
+  pause() { if (S.yt()) shv.yt.pauseVideo(); else shvVid.pause(); },
+  playing: () => S.yt() ? shv.yt.getPlayerState() === 1 : shv.mode === 'direct' && !shvVid.paused,
+  time: () => S.yt() ? shv.yt.getCurrentTime() || 0 : shvVid.currentTime || 0,
+  dur: () => S.yt() ? shv.yt.getDuration() || 0 : shvVid.duration || 0,
+  seek(t) { if (S.yt()) shv.yt.seekTo(t, true); else if (shv.mode === 'direct') shvVid.currentTime = t; },
+  mute(m) { if (S.yt()) m ? shv.yt.mute() : shv.yt.unMute(); shvVid.muted = m; }
+};
+function shvLive(on) {
+  shvRoot.classList.toggle('live', on);
+  const p = !S.playing();
+  shvRoot.classList.toggle('paused', on && p);
+  const el = shvSlide(shv.i), b = el && $('.shv-top [data-shv="toggle"]', el);
+  if (b) { b.innerHTML = ic(p ? 'play' : 'pause'); paintIcons(b); }
+}
+async function shvPlay(r) {
+  const id = r.id;
+  shv.cur = id;
+  shvVid.pause(); shvVid.hidden = true; $('#shvPlayer').classList.remove('direct');
+  clearTimeout(shv.dog);
+  if (r.blocked) return shvDirect(r);
+  shv.mode = 'yt';
+  try { await loadYT(); } catch { return shvDirect(r); }
+  if (shv.cur !== id) return;
+  // si en 9 segundos no arranca, el enlace directo
+  shv.dog = setTimeout(() => { if (shv.cur === id && shv.mode === 'yt' && !shvRoot.classList.contains('live')) shvDirect(r); }, 9000);
+  if (shv.yt && shv.yt.loadVideoById) { shv.yt.loadVideoById(id); S.mute(shv.muted); return; }
+  shv.yt = new YT.Player('shvHost', {
+    videoId: id, width: '100%', height: '100%',
+    playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3, autoplay: 1, origin: location.origin },
+    events: {
+      onReady: e => { if (shv.muted) e.target.mute(); else e.target.unMute(); if (shv.mode === 'yt' && shv.cur) e.target.playVideo(); else e.target.stopVideo(); },
+      onStateChange: e => {
+        if (shv.mode !== 'yt' || shvRoot.hidden) { if (e.data === 1) e.target.stopVideo(); return; }
+        if (e.data === 0) { e.target.seekTo(0, true); e.target.playVideo(); return; }   // los shorts se repiten
+        if (e.data === 1) shvLive(true);
+        else if (e.data === 2 && shvRoot.classList.contains('live')) shvLive(true);
+      },
+      onError: () => { const c = shv.items[shv.i]; if (c && c.id === shv.cur) { c.blocked = true; shvDirect(c); } }
+    }
+  });
+}
+async function shvDirect(r) {
+  const id = r.id;
+  shv.mode = 'direct'; clearTimeout(shv.dog);
+  try { if (shv.yt && shv.yt.stopVideo) shv.yt.stopVideo(); } catch {}
+  $('#shvPlayer').classList.add('direct');
+  try {
+    const info = await api('/api/info?url=' + encodeURIComponent(r.url));
+    if (shv.cur !== id) return;
+    if (!info.stream) throw new Error('sin enlace');
+    shvVid.hidden = false; shvVid.muted = shv.muted; shvVid.src = info.stream.url;
+    shvVid.play().catch(() => {});
+  } catch { if (shv.cur === id) { const el = shvSlide(shv.i); if (el) el.classList.add('err'); } }
+}
+shvVid.addEventListener('playing', () => { if (shv.mode === 'direct') shvLive(true); });
+shvVid.addEventListener('pause', () => { if (shv.mode === 'direct' && shvRoot.classList.contains('live')) shvLive(true); });
+function shvPaint() {
+  const el = shvSlide(shv.i); if (!el) return;
+  const d = S.dur(), t = S.time();
+  $('.shv-bar i', el).style.width = d ? Math.min(100, t / d * 100) + '%' : '0';
+}
+async function shvShare(r) {
+  const url = 'https://www.youtube.com/shorts/' + r.id;
+  if (navigator.share) { try { await navigator.share({ title: r.title, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  toast((await copyText(url)) ? 'Enlace del short copiado' : 'No se pudo copiar el enlace');
+}
+// comentarios del short que se está viendo (a la derecha en el PC, abajo en el teléfono)
+async function shvCm(open) {
+  shv.cm = open; $('#shvCm').hidden = !open; shvRoot.classList.toggle('cm-open', open);
+  const list = $('#shvCmList');
+  if (!open) return;
+  const r = shv.items[shv.i]; if (!r || list.dataset.id === r.id) return;
+  const id = r.id; list.dataset.id = id; list.innerHTML = loading; $('#shvCmCount').textContent = '';
+  try {
+    const c = await api('/api/comments/' + id);
+    if (list.dataset.id !== id) return;
+    if (c.disabled || !c.items.length) { list.innerHTML = '<p class="muted small">Los comentarios de este short están desactivados.</p>'; return; }
+    $('#shvCmCount').textContent = c.count;
+    list.innerHTML = c.items.map(cmHtml).join(''); paintIcons(list);
+  } catch { if (list.dataset.id === id) list.innerHTML = '<p class="muted small">No se pudieron cargar los comentarios.</p>'; }
+}
+$('#shvCmClose').addEventListener('click', () => shvCm(false));
+shvRoot.addEventListener('click', e => {
+  const b = e.target.closest('[data-shv]'); if (!b) return;
+  const r = shv.items[shv.i], act = b.dataset.shv;
+  if (act === 'up') return shvGo(-1);
+  if (act === 'down') return shvGo(1);
+  if (!r) return;
+  if (act === 'toggle') { if (shv.mode === 'yt' && !shvRoot.classList.contains('live')) return; S.playing() ? S.pause() : S.play(); return setTimeout(() => shvLive(true), 200); }
+  if (act === 'mute') {
+    shv.muted = !shv.muted; store.set('shv.muted', shv.muted); S.mute(shv.muted);
+    $$('.shv-top [data-shv="mute"]', shvFeed).forEach(x => { x.innerHTML = ic(shv.muted ? 'mute' : 'volume'); paintIcons(x); });
+    return;
+  }
+  if (act === 'seek') { const rc = b.getBoundingClientRect(); return S.seek(S.dur() * Math.max(0, Math.min(1, (e.clientX - rc.left) / rc.width))); }
+  if (act === 'dl') { S.pause(); return window.toneaShared(r.url); }
+  if (act === 'cm') return shvCm(!shv.cm);
+  if (act === 'share') return shvShare(r);
+  if (act === 'video') { const v = { ...r, asVideo: true }; return shvLeave(() => openWatch(v, currentView)); }
+});
+document.addEventListener('keydown', e => {
+  if (shvRoot.hidden || !$('#overlay').hidden || !$('#dlgScrim').hidden || (e.target.matches && e.target.matches('input, textarea'))) return;
+  if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); shvGo(1); }
+  else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); shvGo(-1); }
+  else if (e.key === ' ' || e.key === 'k') { e.preventDefault(); if (shv.items[shv.i]) { S.playing() ? S.pause() : S.play(); setTimeout(() => shvLive(true), 200); } }
+  else if (e.key === 'm') { const m = $('.shv-slide.on .shv-top [data-shv="mute"]', shvFeed); if (m) m.click(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (shv.cm) shvCm(false); else shvLeave(); }
+}, true);
 
 // Compartido desde otra app del teléfono (Tonea instalada como app, menú Compartir → Tonea): llega como ?url=… o
 // ?text=… (YouTube manda el enlace dentro del texto). Con un enlace, se abre el video; con solo texto, se busca.

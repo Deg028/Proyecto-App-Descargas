@@ -172,6 +172,16 @@ const parseViews = t => {
   n *= unit === 'mil m' || unit === 'b' ? 1e9 : unit === 'm' || unit === 'mill' ? 1e6 : unit === 'mil' || unit === 'k' ? 1e3 : 1;
   return Math.round(n) || 0;
 };
+// La descripción accesible de un short: «título, 3,4 millones de visualizaciones, hace 2 meses - reproducir Short».
+const accViews = t => {
+  const m = /,\s*([\d.,]+)\s*(mil millones|mill[oó]n(?:es)?|mil|k|m|b)?\s*(?:de\s+)?(?:visualizaciones|vistas|views)/i.exec(String(t || ''));
+  if (!m) return 0;
+  const u = (m[2] || '').toLowerCase();
+  const n = u ? parseFloat(m[1].replace(',', '.')) : parseInt(m[1].replace(/[.,]/g, ''), 10);
+  return Math.round(n * (u === 'mil millones' || u === 'b' ? 1e9 : u === 'mil' || u === 'k' ? 1e3 : u ? 1e6 : 1)) || 0;
+};
+// «Nuevo»: publicado hace menos de una semana
+const accFresh = t => /hace\s+\d+\s+(segundos?|minutos?|horas?)|hace\s+[1-6]\s+d[ií]as?|\b\d+\s+(minutes?|hours?)\s+ago|\b[1-6]\s+days?\s+ago/i.test(String(t || ''));
 const ytWatch = id => 'https://www.youtube.com/watch?v=' + id;
 const ytThumb = id => 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
 function ytVideo(n) {
@@ -189,7 +199,7 @@ function ytVideo(n) {
   }
   if (n.type === 'ShortsLockupView') {
     const id = n.on_tap_endpoint && n.on_tap_endpoint.payload && n.on_tap_endpoint.payload.videoId;
-    return id ? { id, url: 'https://www.youtube.com/shorts/' + id, title: str(n.overlay_metadata && n.overlay_metadata.primary_text), channel: '', channelUrl: '', thumbnail: ytThumb(id), duration: 0, views: parseViews(str(n.overlay_metadata && n.overlay_metadata.secondary_text)), short: true } : null;
+    return id ? { id, url: 'https://www.youtube.com/shorts/' + id, title: str(n.overlay_metadata && n.overlay_metadata.primary_text), channel: '', channelUrl: '', thumbnail: shortThumb(id, n.on_tap_endpoint.payload.thumbnail), duration: 0, views: parseViews(str(n.overlay_metadata && n.overlay_metadata.secondary_text)) || accViews(n.accessibility_text), fresh: accFresh(n.accessibility_text), short: true } : null;
   }
   const id = n.video_id || n.id;
   if (!id || !/Video$/.test(n.type || '')) return null;
@@ -216,6 +226,50 @@ async function ytFeed(cookie) {
     return { home: h.status === 'fulfilled' ? pageVideos(h.value.page).slice(0, 48) : [], history: hist.status === 'fulfilled' ? pageVideos(hist.value.page).slice(0, 24) : [] };
   });
 }
+
+// Shorts: con su miniatura vertical (9:16, la del propio short) y el canal (oEmbed de YouTube, que además descarta los
+// que no se pueden ver incrustados). shortsSearch: el buscador de YouTube con el filtro «Shorts». shortsSeq: la cadena de
+// shorts relacionados que usa el visor de Shorts de YouTube, a partir de un short o de la página anterior (next).
+const shortThumb = (id, t) => (t && t.thumbnails && t.thumbnails[0] && t.thumbnails[0].url) || 'https://i.ytimg.com/vi/' + id + '/frame0.jpg';
+const metaCache = new Map();
+async function shortMeta(id) {
+  if (metaCache.has(id)) return metaCache.get(id);
+  let m = null;
+  try {
+    const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/shorts/' + id), { signal: AbortSignal.timeout(6000) });
+    if (r.ok) { const j = await r.json(); m = { title: String(j.title || ''), channel: String(j.author_name || ''), channelUrl: String(j.author_url || '').startsWith('https://www.youtube.com/') ? j.author_url : '' }; }
+    else if (r.status !== 401 && r.status !== 403 && r.status !== 404) return { title: '', channel: '', channelUrl: '' };   // fallo pasajero: no se guarda
+  } catch { return { title: '', channel: '', channelUrl: '' }; }
+  metaCache.set(id, m);
+  if (metaCache.size > 3000) metaCache.delete(metaCache.keys().next().value);
+  return m;
+}
+async function withMeta(items) {
+  const out = new Array(items.length);
+  let k = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (k < items.length) { const i = k++, v = items[i], m = await shortMeta(v.id); out[i] = m && { ...v, title: v.title || m.title, channel: v.channel || m.channel, channelUrl: v.channelUrl || m.channelUrl }; }
+  }));
+  return out.filter(v => v && v.title);
+}
+async function shortsSearch(q, cookie) {
+  return cached('ss:' + (cookie ? keyOf(cookie) : '') + ':' + q.toLowerCase(), async () => {
+    const s = await (await youtubeFor(cookie)).search(q, { type: 'shorts' });
+    const seen = new Set(), list = [];
+    for (const n of (s.page.contents_memo && s.page.contents_memo.get('ShortsLockupView')) || []) { const v = ytVideo(n); if (v && !seen.has(v.id)) { seen.add(v.id); list.push(v); } }
+    return withMeta(list);
+  });
+}
+async function shortsSeq(id, next, cookie) {
+  const yt = await youtubeFor(cookie);
+  const body = next ? { continuation: next } : { sequenceParams: Buffer.concat([Buffer.from([0x0a, 0x0b]), Buffer.from(id)]).toString('base64') };
+  const d = (await yt.actions.execute('/reel/reel_watch_sequence', body)).data || {};
+  const list = (d.entries || []).map(e => e && e.command && e.command.reelWatchEndpoint).filter(w => w && /^[\w-]{11}$/.test(w.videoId || ''))
+    .map(w => ({ id: w.videoId, url: 'https://www.youtube.com/shorts/' + w.videoId, title: '', channel: '', channelUrl: '', thumbnail: shortThumb(w.videoId, w.thumbnail), duration: 0, views: 0, short: true }));
+  const c = d.continuationEndpoint && d.continuationEndpoint.continuationCommand;
+  return { items: await withMeta(list), next: (c && c.token) || '' };
+}
+async function shortInfo(id) { const m = await shortMeta(id); return m && { id, url: 'https://www.youtube.com/shorts/' + id, ...m, thumbnail: shortThumb(id), short: true }; }
 
 // Comentarios de un video de YouTube (los más destacados primero). Sin comentarios o desactivados: { disabled: true }.
 async function comments(id) {
@@ -286,4 +340,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, comments, forget, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, shortsSearch, shortsSeq, shortInfo, comments, forget, matchSong, plainLyrics };

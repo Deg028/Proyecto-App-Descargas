@@ -436,6 +436,20 @@
   </div>
 </div>
 
+<!-- Visor de Shorts: un short por pantalla; se pasa al siguiente deslizando, con las flechas o con la rueda -->
+<div class="shv" id="shorts" role="dialog" aria-modal="true" aria-label="Shorts" hidden>
+  <div class="shv-player" id="shvPlayer"><div id="shvHost"></div><video id="shvVideo" playsinline loop hidden></video></div>
+  <div class="shv-feed" id="shvFeed"></div>
+  <button class="shv-close" id="shvClose" aria-label="Cerrar Shorts"><i data-icon="back"></i></button>
+  <div class="shv-nav">
+    <button id="shvUp" data-shv="up" aria-label="Short anterior"><i data-icon="up"></i></button>
+    <button id="shvDown" data-shv="down" aria-label="Short siguiente"><i data-icon="down"></i></button>
+  </div>
+  <aside class="shv-cm" id="shvCm" aria-label="Comentarios" hidden>
+    <header><b>Comentarios</b><span class="muted" id="shvCmCount"></span><button class="round-btn ghost" id="shvCmClose" aria-label="Cerrar comentarios"><i data-icon="close"></i></button></header>
+    <div class="cm-list" id="shvCmList"></div>
+  </aside>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="profiles.js"></script>
 <script src="app.js"></script>

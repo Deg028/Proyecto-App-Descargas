@@ -703,6 +703,30 @@ app.get('/api/comments/:id', async (req, res) => {
   try { res.json(await ytm.comments(id)); } catch (e) { console.warn('Comentarios:', e.message); res.status(502).json({ error: 'No se pudieron cargar los comentarios.' }); }
 });
 
+// Shorts. /api/shorts?q=: el estante (con la sesión de YouTube, primero los shorts de tu inicio; después los del
+// buscador de YouTube con el filtro «Shorts»). /api/shorts/seq?id= o ?next=: la cadena de shorts relacionados del visor.
+app.get('/api/shorts', async (req, res) => {
+  const q = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  const cookie = ytmCookie(req);
+  const items = [], seen = new Set(), add = v => { if (v && v.id && !seen.has(v.id)) { seen.add(v.id); items.push(v); } };
+  if (cookie && req.query.mine) { try { (await ytm.ytFeed(cookie)).home.filter(v => v.short).forEach(add); } catch (e) { console.warn('Shorts (inicio):', e.message); } }
+  try { (await ytm.shortsSearch(q || 'shorts', cookie)).forEach(add); }
+  catch (e) { console.warn('Shorts:', e.message); if (!items.length) return res.status(502).json({ error: 'No se pudieron cargar los Shorts.' }); }
+  res.json({ items: items.slice(0, 30) });
+});
+app.get('/api/shorts/seq', async (req, res) => {
+  const id = /^[\w-]{11}$/.test(req.query.id || '') ? req.query.id : '', next = String(req.query.next || '').slice(0, 6000);
+  if (!id && !next) return res.status(400).json({ error: 'Falta el short.' });
+  try { res.json(await ytm.shortsSeq(id, next, ytmCookie(req))); }
+  catch (e) { console.warn('Shorts (siguientes):', e.message); res.status(502).json({ error: 'No se pudieron cargar más Shorts.' }); }
+});
+app.get('/api/shorts/one/:id', async (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[\w-]{11}$/.test(id)) return res.status(400).json({ error: 'id no válido' });
+  const v = await ytm.shortInfo(id).catch(() => null);
+  v ? res.json(v) : res.status(404).json({ error: 'Este short no se puede ver aquí.' });
+});
+
 // ---------- análisis y búsqueda ----------
 app.get('/api/info', async (req, res) => {
   const url = parseUrl(req.query.url);
