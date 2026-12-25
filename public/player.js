@@ -87,6 +87,7 @@ window.player = (() => {
   const toggle = () => { if (!cur()) return; if (media.paused) { if (typeof stopWatch === 'function') stopWatch(); if (ctx && ctx.state === 'suspended') ctx.resume(); media.play().catch(() => {}); } else media.pause(); };
   const pause = () => { if (!media.paused) media.pause(); };
   function close() {
+    if (typeof window.npLeave === 'function') window.npLeave(false);
     pause(); media.removeAttribute('src'); media.load(); queue = []; order = []; pos = -1;
     $('#pbar').hidden = true; collapse(); document.body.classList.remove('has-player'); clearSleep(); report();
     if (typeof renderFiles === 'function' && currentView === 'library') renderFiles();
@@ -99,6 +100,7 @@ window.player = (() => {
     $('#pbCover').innerHTML = art; $('#npArt').innerHTML = art; paintIcons($('#pbCover')); paintIcons($('#npArt'));
     $('#pbTitle').textContent = $('#npTitle').textContent = titleOf(f);
     $('#npSongVideo').hidden = !(f.kind === 'audio' && /youtube.com|youtu.be/.test(f.url || ''));
+    if (typeof window.npSongChanged === 'function') window.npSongChanged(f);
     $('#pbArtist').textContent = $('#npArtist').textContent = [f.artist, f.album].filter(Boolean).join(' · ');
     $('#npBg').style.backgroundImage = cover ? `url("${cover.replace(/"/g, '%22')}")` : 'none';
     $('#np').classList.toggle('is-video', f.kind === 'video');
@@ -133,6 +135,7 @@ window.player = (() => {
   // Al cerrar la pantalla de reproducción con un video sonando, el video sigue en una ventanilla abajo a la derecha.
   function collapse() {
     const np = $('#np'); if (np.hidden) return;
+    if (typeof window.npLeave === 'function') window.npLeave(true);   // el videoclip vive en la carátula: al cerrar sigue la canción
     if (np.classList.contains('is-video') && !media.paused) return setPip(true);
     np.hidden = true; setPip(false); document.body.classList.remove('np-open');
   }

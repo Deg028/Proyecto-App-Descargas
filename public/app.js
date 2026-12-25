@@ -1365,12 +1365,177 @@ $('#cmHead').addEventListener('click', () => {
 });
 
 /* ---- Canción | Video: pasar entre una canción de la biblioteca y su video, en el mismo punto ---- */
+// En la pantalla de reproducción, «Video» pone el videoclip en el lugar de la carátula, sin salir de la canción.
+// - Si el archivo salió de ese mismo video, el video va en silencio siguiendo al audio (mismo sonido, sincronizado).
+// - Si la canción era una pista de solo audio de YouTube Music, se busca su videoclip oficial y, en cuanto empieza a
+//   verse, suena él desde el mismo punto (los botones de la pantalla y de la barra lo manejan mientras tanto).
+// Se ve con el reproductor de YouTube; si el dueño no deja verlo incrustado (muchos videoclips oficiales), con el
+// enlace directo en un <video>, como en la página del video. Mientras carga, la canción sigue sonando.
+const npv = { on: false, mode: '', yt: null, kind: '', live: false, tok: 0, timer: 0, err: 0 };
+const npMedia = () => $('#media');
+const npBlocked = new Set();
+const ytIdOf = u => { const m = String(u || '').match(/(?:[?&]v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/); return m ? m[1] : ''; };
+function npvToggleUi(video) {
+  $$('#npSongVideo [data-sv]').forEach(b => { const on = (b.dataset.sv === 'video') === video; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+}
+const npvYtOk = () => npv.yt && typeof npv.yt.getCurrentTime === 'function';
+// la caja toma la forma del video (16:9 o 4:3), con el mismo ancho que la barra de tiempo
+function npvShape(ar) { $('#npVid').style.aspectRatio = ar && ar < 1.55 ? String(Math.max(1, ar)) : ''; }
+// lo mismo para los dos reproductores
+const NV = {
+  el: () => $('#npDirect'),
+  ok: () => npv.kind === 'direct' ? !!NV.el().getAttribute('src') : npv.kind === 'yt' && npvYtOk(),
+  playing: () => npv.kind === 'direct' ? !NV.el().paused : [1, 3].includes(npv.yt.getPlayerState()),
+  play: () => { if (npv.kind === 'direct') NV.el().play().catch(() => {}); else npv.yt.playVideo(); },
+  pause: () => { try { if (npv.kind === 'direct') NV.el().pause(); else if (npvYtOk()) npv.yt.pauseVideo(); } catch { /* sin video */ } },
+  time: () => npv.kind === 'direct' ? NV.el().currentTime || 0 : npv.yt.getCurrentTime() || 0,
+  dur: () => npv.kind === 'direct' ? NV.el().duration || 0 : npv.yt.getDuration() || 0,
+  seek: t => { if (npv.kind === 'direct') NV.el().currentTime = t; else npv.yt.seekTo(t, true); },
+  rate: r => { try { if (npv.kind === 'direct') NV.el().playbackRate = r; else if (npv.yt.getPlaybackRate() !== r) npv.yt.setPlaybackRate(r); } catch { /* velocidad no admitida */ } },
+  sound: () => {   // en silencio si sigue al audio (o aún no se ve); con su sonido si suena él
+    const quiet = npv.mode !== 'own' || !npv.live, vol = npMedia().volume || 1;
+    if (npv.kind === 'direct') { NV.el().muted = quiet; NV.el().volume = vol; }
+    else if (npvYtOk()) { if (quiet) npv.yt.mute(); else { npv.yt.unMute(); npv.yt.setVolume(Math.round(vol * 100)); } }
+  }
+};
+const ownLive = () => npv.on && npv.mode === 'own' && npv.live && NV.ok();
+function npvIcon() {
+  if (!ownLive()) return;
+  const playing = NV.playing();
+  $$('[data-pc="toggle"]').forEach(b => { b.innerHTML = ic(playing ? 'pause' : 'play'); b.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir'); paintIcons(b); });
+  $('#np').classList.toggle('playing', playing);
+}
+function npvTick() {
+  if (!npv.on || !NV.ok()) return;
+  const m = npMedia();
+  if (npv.mode === 'sync') {   // el video sigue al audio
+    if (m.paused) { if (NV.playing()) NV.pause(); }
+    else if (!NV.playing()) NV.play();
+    if (Math.abs(NV.time() - m.currentTime) > 0.6) NV.seek(m.currentTime);
+    NV.rate(m.playbackRate);
+  } else if (ownLive()) {   // tiempos del videoclip en la pantalla y en la barra
+    const t = NV.time(), d = NV.dur(), p = d ? t / d : 0;
+    for (const id of ['#pbSeek', '#npSeek']) { const r = $(id); if (document.activeElement !== r) r.value = Math.round(p * 1000); r.style.setProperty('--p', p * 100 + '%'); }
+    $('#npCur').textContent = fmtClock(t); $('#npDur').textContent = fmtClock(d); $('#pbTime').textContent = fmtClock(t) + ' / ' + fmtClock(d);
+    npvIcon();
+  }
+}
+// el video ya se ve: si es el videoclip con su sonido, la canción se pausa y él sigue desde donde iba la canción
+function npvLive() {
+  $('#np').classList.remove('mv-wait');
+  if (npv.live || !npv.on) return;
+  npv.live = true;
+  if (npv.mode === 'own') {
+    const m = npMedia();
+    if (!m.paused) { const t = m.currentTime; player.pause(); NV.seek(t); } else NV.pause();
+    NV.sound(); npvIcon();
+  }
+}
+// enlace directo (yt-dlp) cuando YouTube no deja verlo incrustado
+async function npvDirect(id, tok) {
+  npBlocked.add(id); npv.kind = 'direct'; npv.live = false; $('#np').classList.add('mv-wait', 'mv-direct');
+  try { if (npvYtOk()) npv.yt.stopVideo(); } catch { /* sin video */ }
+  let info = null;
+  try { info = await api('/api/info?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)); } catch { /* sin conexión */ }
+  if (tok !== npv.tok) return;
+  if (!info || !info.stream) { toast('Este video no se puede ver aquí.'); return npvStop(true); }
+  const v = NV.el();
+  v.src = info.stream.url;
+  v.addEventListener('loadedmetadata', () => {
+    if (tok !== npv.tok) return;
+    if (v.videoWidth && v.videoHeight) npvShape(v.videoWidth / v.videoHeight);
+    v.currentTime = npMedia().currentTime || 0;
+  }, { once: true });
+  NV.sound(); NV.play();
+}
+async function npvStart(f) {
+  const tok = ++npv.tok, np = $('#np'), m = npMedia();
+  if (npv.mode === 'own' && npv.live && m.paused) m.play().catch(() => {});   // venía de un videoclip con su sonido: vuelve la canción
+  npv.on = true; npv.mode = ''; npv.live = false; npvToggleUi(true); npvShape(0);
+  np.classList.add('mv', 'mv-wait'); np.classList.remove('mv-direct'); $('#npVid').hidden = false;
+  let r = null, why = '';
+  try { r = await api('/api/music/mv?' + new URLSearchParams({ id: ytIdOf(f.url), title: f.title || cleanName(f.name), artist: f.artist || '' })); } catch (e) { why = e.message; }
+  if (tok !== npv.tok) return;
+  if (!r || !r.id) { toast(/videoclip/.test(why) ? why : 'Sin conexión: no se pudo buscar el video.'); return npvStop(true); }
+  npv.mode = r.same ? 'sync' : 'own'; npvShape(r.aspect);
+  clearInterval(npv.timer); npv.timer = setInterval(npvTick, 400);
+  if (npBlocked.has(r.id) || r.embed === false) return npvDirect(r.id, tok);
+  try { await loadYT(); } catch { return npvDirect(r.id, tok); }
+  if (tok !== npv.tok) return;
+  npv.kind = 'yt'; NV.el().removeAttribute('src');
+  const start = Math.max(0, m.currentTime || 0);
+  if (npvYtOk()) { npv.yt.loadVideoById({ videoId: r.id, startSeconds: start }); NV.sound(); return; }
+  npv.yt = new YT.Player('npYtHost', {
+    videoId: r.id, width: '100%', height: '100%',
+    playerVars: { controls: 0, rel: 0, modestbranding: 1, playsinline: 1, disablekb: 1, fs: 0, iv_load_policy: 3, autoplay: 1, origin: location.origin, start: Math.floor(start) },
+    events: {
+      onReady: e => { NV.sound(); if (npv.on && npv.kind === 'yt') e.target.playVideo(); else e.target.pauseVideo(); },
+      onStateChange: e => {
+        if (!npv.on || npv.kind !== 'yt') { if (e.data === 1) e.target.pauseVideo(); return; }
+        if (e.data === 1) npvLive();
+        if (e.data === 0 && ownLive()) player.next();   // terminó el videoclip: la siguiente canción
+        npvIcon();
+      },
+      onError: e => {
+        npv.err = e.data;
+        if (!npv.on || npv.kind !== 'yt') return;
+        npvDirect(ytIdOf(npv.yt.getVideoUrl && npv.yt.getVideoUrl()) || r.id, npv.tok);
+      }
+    }
+  });
+}
+function npvStop(resume) {
+  const wasOwn = ownLive(), was = npv.on;
+  let t = 0; try { if (NV.ok()) t = NV.time(); } catch { /* sin video */ }
+  NV.pause();
+  npv.on = false; npv.mode = ''; npv.kind = ''; npv.live = false; npv.tok++; clearInterval(npv.timer);
+  NV.el().removeAttribute('src'); NV.el().load();
+  $('#np').classList.remove('mv', 'mv-wait', 'mv-direct'); $('#npVid').hidden = true; npvToggleUi(false); npvShape(0);
+  if (!was) return;
+  const m = npMedia();
+  if (wasOwn && resume) { const d = player.duration; player.resume(d ? Math.min(t, d - 1) : t); }
+  else { m.dispatchEvent(new Event('pause')); m.dispatchEvent(new Event('timeupdate')); }   // repinta los botones de la canción
+}
+window.npLeave = resume => npvStop(resume);
+// otra canción con «Video» puesto: su videoclip (si no tiene, vuelve la carátula)
+window.npSongChanged = f => {
+  if (!npv.on) return;
+  if (!(f && f.kind === 'audio' && /youtube\.com|youtu\.be/.test(f.url || ''))) return npvStop(false);
+  NV.pause();
+  npv.live = false;   // la nueva canción suena hasta que se vea su videoclip
+  npvStart(f);
+};
 $('#npSongVideo').addEventListener('click', e => {
   const b = e.target.closest('[data-sv]'), f = window.player && player.file;
-  if (!b || b.dataset.sv !== 'video' || !f || !f.url) return;
-  const t = player.time; player.pause(); player.collapse();
-  openWatch({ url: f.url, title: f.title || cleanName(f.name), channel: f.artist || '', thumbnail: coverOf(f), duration: f.duration || 0, start: t, fromSong: f.name }, currentView === 'watch' ? 'library' : currentView);
+  if (!b || !f) return;
+  if (b.dataset.sv === 'video') { if (!npv.on) npvStart(f); }
+  else if (npv.on) npvStop(true);
 });
+{
+  const v = $('#npDirect');
+  v.addEventListener('playing', () => { if (npv.kind === 'direct') npvLive(); });
+  v.addEventListener('waiting', () => { if (npv.kind === 'direct' && ownLive()) $('#np').classList.add('mv-wait'); });
+  ['play', 'pause'].forEach(ev => v.addEventListener(ev, () => { if (npv.kind === 'direct') npvIcon(); }));
+  v.addEventListener('ended', () => { if (npv.kind === 'direct' && ownLive()) player.next(); });
+}
+// tocar el videoclip: pausa o sigue
+$('#npVid').addEventListener('click', () => {
+  if (!npv.on) return;
+  if (ownLive()) { if (NV.playing()) NV.pause(); else NV.play(); }
+  else player.toggle();
+});
+// con el videoclip sonando, reproducir/pausa y la barra de tiempo lo manejan a él
+window.addEventListener('click', e => {
+  if (!ownLive()) return;
+  const b = e.target.closest('[data-pc="toggle"]'); if (!b) return;
+  e.stopImmediatePropagation();
+  if (NV.playing()) NV.pause(); else NV.play();
+}, true);
+window.addEventListener('input', e => {
+  if (!ownLive() || !e.target.matches('#npSeek, #pbSeek')) return;
+  e.stopImmediatePropagation();
+  const d = NV.dur(); if (d) NV.seek(e.target.value / 1000 * d);
+}, true);
 $('#wSongVideo').addEventListener('click', e => {
   const b = e.target.closest('[data-sv]'), name = wCur && wCur.fromSong;
   if (!b || b.dataset.sv !== 'song' || !name) return;
@@ -2386,8 +2551,10 @@ async function toggleFull() {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     wp.classList.remove('fs-fake'); afterFull(false); return;
   }
+  // En la app de Android no se usa la pantalla completa del WebView: al abrirla, el WebView devuelve la orientación a
+  // «libre» y el teléfono no gira. Ahí se ocupa toda la pantalla con CSS y la app gira y oculta las barras.
   let ok = false;
-  if (wp.requestFullscreen) { try { await wp.requestFullscreen({ navigationUI: 'hide' }); ok = true; } catch { /* la vista no lo permite */ } }
+  if (!RN() && wp.requestFullscreen) { try { await wp.requestFullscreen({ navigationUI: 'hide' }); ok = true; } catch { /* la vista no lo permite */ } }
   if (!ok) wp.classList.add('fs-fake');
   afterFull(true);
 }

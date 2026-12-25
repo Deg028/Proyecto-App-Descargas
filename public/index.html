@@ -406,15 +406,15 @@
   </div>
   <div class="np-head">
     <button class="icon-btn" data-pc="collapse" aria-label="Cerrar la pantalla de reproducción"><i data-icon="down"></i></button>
-    <span class="label">Reproduciendo</span>
-    <span class="grow"></span>
     <!-- canciones con video en YouTube: pasar al video en el punto donde va la canción, como en YouTube Music -->
     <div class="segmented sv-toggle" id="npSongVideo" role="tablist" aria-label="Canción o video" hidden><button role="tab" data-sv="song" class="on" aria-selected="true">Canción</button><button role="tab" data-sv="video" aria-selected="false">Video</button></div>
-    <span class="grow"></span>
+    <span class="np-head-end"></span>
   </div>
   <div class="np-body">
     <div class="np-stage">
       <div class="np-art" id="npArt"></div>
+      <!-- «Video»: el videoclip de la canción en el lugar de la carátula -->
+      <div class="np-vid" id="npVid" hidden><div id="npYtHost"></div><video id="npDirect" playsinline preload="auto"></video><span class="spin" aria-hidden="true"></span></div>
       <video id="media" playsinline preload="auto"></video>
       <div class="np-meta"><h2 id="npTitle"></h2><p class="muted" id="npArtist"></p></div>
       <input type="range" class="pb-seek" id="npSeek" min="0" max="1000" value="0" aria-label="Posición">

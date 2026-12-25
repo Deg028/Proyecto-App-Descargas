@@ -375,8 +375,56 @@ async function matchSong({ title, channel, duration }) {
   return best;
 }
 
+// El video musical de una canción, para verlo en la carátula del reproductor (como «Canción | Video» de YouTube Music).
+// Si el archivo salió de un video (oficial o subido por alguien) se usa ese mismo: suena igual y va sincronizado.
+// Si salió de una pista de solo audio de YouTube Music, se busca su videoclip oficial: mismo título, subido por el
+// artista y de duración parecida. Si no tiene, no hay video (como en YouTube Music).
+const mvCache = new Map();
+async function musicVideo({ id, title, artist }) {
+  const key = id || norm(title + ' ' + artist);
+  if (mvCache.has(key)) return mvCache.get(key);
+  const yt = await youtube();
+  let type = '', dur = 0, best0 = null;
+  if (id) {
+    try {
+      const r = await yt.actions.execute('/player', { videoId: id, client: 'YTMUSIC', parse: false });
+      const vd = (r.data && r.data.videoDetails) || {};
+      type = vd.musicVideoType || ''; dur = Number(vd.lengthSeconds) || 0;
+      title = title || vd.title; artist = artist || vd.author;
+    } catch { /* sin datos: se busca */ }
+    if (type !== 'MUSIC_VIDEO_TYPE_ATV') best0 = { id, same: true, duration: dur };   // un video normal (o sin datos): el propio
+  }
+  let best = best0, bestScore = 0;
+  const words = new Set(norm(title).split(' ').filter(w => w.length > 1));
+  const who = norm(artist).split(' ').filter(w => w.length > 2);
+  if (!best) try {
+    const s = await yt.music.search(str(title) + ' ' + str(artist), { type: 'video' });
+    const vids = s.contents.flatMap(c => c.contents || []).filter(x => x.id).slice(0, 8);
+    for (const v of vids) {
+      const t = norm(v.title).split(' ').filter(w => w.length > 1); if (!t.length || !words.size) continue;
+      const titleHit = [...words].filter(w => t.includes(w)).length / words.size;
+      const a = norm((v.authors || []).map(x => x.name).join(' '));   // solo el canal del artista (videoclip oficial), no subidas de otros
+      const artistHit = who.length ? who.filter(w => a.includes(w)).length / who.length : 0.5;
+      const vd = v.duration && v.duration.seconds;
+      const durOk = !dur || !vd || Math.abs(vd - dur) <= Math.max(25, dur * 0.25);
+      const score = titleHit * 0.6 + artistHit * 0.4 - (durOk ? 0 : 0.3);
+      if (titleHit >= 0.6 && artistHit > 0 && score > bestScore) { best = { id: v.id, same: v.id === id, duration: vd || 0 }; bestScore = score; }
+    }
+  } catch { /* sin conexión */ }
+  if (best) {   // forma del video y si YouTube deja verlo incrustado (si no, la app usa el enlace directo)
+    try {
+      const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + best.id), { signal: AbortSignal.timeout(6000) });
+      if (r.ok) { const j = await r.json(); if (j.width && j.height) best.aspect = Math.round(j.width / j.height * 1000) / 1000; }
+      else if (r.status === 401 || r.status === 403) best.embed = false;
+    } catch { /* sin datos */ }
+    mvCache.set(key, best);
+  }
+  if (mvCache.size > 300) mvCache.delete(mvCache.keys().next().value);
+  return best;
+}
+
 async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, library, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, library, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics, musicVideo };

@@ -746,6 +746,15 @@ app.get('/api/shorts/one/:id', async (req, res) => {
   v ? res.json(v) : res.status(404).json({ error: 'Este short no se puede ver aquí.' });
 });
 
+// el video musical de una canción para la carátula del reproductor
+app.get('/api/music/mv', async (req, res) => {
+  const id = /^[\w-]{11}$/.test(String(req.query.id || '')) ? String(req.query.id) : '';
+  const title = String(req.query.title || '').slice(0, 200), artist = String(req.query.artist || '').slice(0, 200);
+  if (!id && !title) return res.status(400).json({ error: 'Falta la canción.' });
+  const v = await ytm.musicVideo({ id, title, artist }).catch(() => null);
+  v ? res.json(v) : res.status(404).json({ error: 'Esta canción no tiene videoclip oficial.' });
+});
+
 // ---------- análisis y búsqueda ----------
 app.get('/api/info', async (req, res) => {
   const url = parseUrl(req.query.url);
