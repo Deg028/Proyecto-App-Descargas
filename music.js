@@ -269,6 +269,25 @@ async function shortsSeq(id, next, cookie) {
   const c = d.continuationEndpoint && d.continuationEndpoint.continuationCommand;
   return { items: await withMeta(list), next: (c && c.token) || '' };
 }
+// Los últimos shorts de un canal (su pestaña «Shorts», de lo más nuevo a lo más viejo). ch: { id (UC…) o url, name }
+async function channelShorts(ch, n = 6) {
+  const ref = ch.id || ch.url || '';
+  return cached('cs:' + ref, async () => {
+    const yt = await youtube();
+    let id = /^UC[\w-]{20,}$/.test(ref) ? ref : (/\/channel\/(UC[\w-]{20,})/.exec(ref) || [])[1];
+    if (!id && /^https:\/\/(www\.|m\.)?youtube\.com\//.test(ref)) { const ep = await yt.resolveURL(ref); id = ep && ep.payload && ep.payload.browseId; }
+    if (!id) return [];
+    const c = await yt.getChannel(id);
+    if (!c.has_shorts) return [];
+    const s = await c.getShorts(), out = [], name = ch.name || (c.metadata && c.metadata.title) || '';
+    for (const node of (s.page.contents_memo && s.page.contents_memo.get('ShortsLockupView')) || []) {
+      const v = ytVideo(node);
+      if (v && v.title) out.push({ ...v, channel: name, channelUrl: 'https://www.youtube.com/channel/' + id });
+      if (out.length >= n) break;
+    }
+    return out;
+  });
+}
 async function shortInfo(id) { const m = await shortMeta(id); return m && { id, url: 'https://www.youtube.com/shorts/' + id, ...m, thumbnail: shortThumb(id), short: true }; }
 
 // Comentarios de un video de YouTube (los más destacados primero). Sin comentarios o desactivados: { disabled: true }.
@@ -340,4 +359,4 @@ async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, shortsSearch, shortsSeq, shortInfo, comments, forget, matchSong, plainLyrics };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics };

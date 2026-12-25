@@ -1170,3 +1170,12 @@ html.shv-lock, html.shv-lock body { overflow: hidden; }
   .shv-nav { display: none; }
   .shv-cm { left: 0; top: auto; width: auto; height: 68dvh; border-left: 0; border-radius: 18px 18px 0 0; }
 }
+
+.sh-all { margin-left: auto; padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--ink); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.sh-all:hover { background: var(--surface); }
+.sh-link { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.sh-link p { margin: 0; flex: 1; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.sh-link p b { color: var(--ink); }
+.sh-link-ic { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.sh-link-ic i { width: 20px; height: 20px; }
+@media (max-width: 760px) { .sh-link { flex-wrap: wrap; } .sh-link .btn { width: 100%; } }

@@ -1509,6 +1509,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.watch) { const [name, i] = t.dataset.watch.split(':'), r = lists[name][+i]; if (r) return openWatch(r, currentView === 'watch' ? undefined : currentView); }
   if (t.dataset.short) { const [name, i] = t.dataset.short.split(':'); return openShorts(lists[name] || [], +i); }
   if (t.dataset.shgrab) { const [name, i] = t.dataset.shgrab.split(':'), r = (lists[name] || [])[+i]; if (r) return window.toneaShared(r.url); }
+  if (t.dataset.shlink !== undefined) return openSheet('account', true);
   if (t.dataset.shscroll) { const row = t.parentNode.querySelector('.shorts-row'); return row.scrollBy({ left: +t.dataset.shscroll * row.clientWidth * 0.85, behavior: 'smooth' }); }
   if (t.dataset.feed) { if (currentView !== feedView()) show(feedView()); return runFeed(t.dataset.feed); }
   if (t.dataset.asearch) { inp.value = t.dataset.asearch; $('#btnClear').hidden = false; return search(t.dataset.asearch, 'song'); }
@@ -1763,39 +1764,46 @@ function shelfArrows(row) {
   w.querySelector('.next').hidden = row.scrollLeft >= max;
 }
 document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('shorts-row')) shelfArrows(e.target); }, true);
-// Estante de Shorts dentro del feed (después de la primera tanda de videos): los que trajo el feed y los del
-// buscador de YouTube para esa categoría (en «Para ti», con tu sesión, los de tu inicio de YouTube).
+// Estante de Shorts dentro del feed (después de la primera tanda de videos). En «Para ti» son los tuyos: los de tu
+// inicio de YouTube y los últimos de tus suscripciones (Google vinculado) o de los canales que sigues en Tonea; en las
+// demás categorías, los del buscador de YouTube para esa categoría.
 let shelfTok = 0;
+const mineSubs = () => getSubs().filter(s => s.url).map(s => s.url).slice(0, 20).join('|');
+const shortsTitle = src => src === 'subs' ? 'Shorts de tus suscripciones' : src === 'home' ? 'Shorts para ti' : 'Shorts';
 async function addShortsShelf(key, q, fromFeed) {
-  const tok = ++shelfTok, items = [], seen = new Set();
+  const tok = ++shelfTok, items = [], seen = new Set(), mine = key === 'trend';
   const add = r => { const id = shortId(r); if (id && !seen.has(id)) { seen.add(id); items.push({ ...r, id }); } };
   (fromFeed || []).forEach(add);
+  let src = fromFeed && fromFeed.length ? 'home' : 'search';
   try {
-    const mine = key === 'trend' && account.user && account.user.ytm;
-    const r = await api('/api/shorts?' + new URLSearchParams({ q: key === 'trend' ? 'shorts tendencias' : key.startsWith('sub:') ? q + ' shorts' : q, ...(mine ? { mine: 1 } : {}) }));
+    const r = await api('/api/shorts?' + new URLSearchParams(mine ? { mine: 1, q: 'shorts', subs: mineSubs() } : { q: key.startsWith('sub:') ? q + ' shorts' : q }));
+    if (mine && r.source !== 'search') src = src === 'home' ? 'home' : r.source;
     r.items.forEach(add);
   } catch {}
   if (tok !== shelfTok || feedKey !== key || !items.length) return;
   const feed = $('#feed'), all = $$('.vcard', feed);
-  const html = '<section class="shorts-shelf" aria-label="Shorts"><div class="sh-head"><i class="sh-ic" data-icon="shorts"></i><h2>Shorts</h2></div>' +
+  const html = '<section class="shorts-shelf" aria-label="Shorts"><div class="sh-head"><i class="sh-ic" data-icon="shorts"></i><h2>' + shortsTitle(src) + '</h2>' +
+    (src !== 'search' ? '<button class="sh-all" data-feed="shorts">Ver todos</button>' : '') + '</div>' +
     '<div class="sh-wrap"><button class="sh-arrow prev" data-shscroll="-1" aria-label="Shorts anteriores" hidden>' + ic('left') + '</button>' +
-    '<div class="shorts-row">' + shortCards('shelfShorts', items.slice(0, 24)) + '</div>' +
+    '<div class="shorts-row">' + shortCards('shelfShorts', items.slice(0, 30)) + '</div>' +
     '<button class="sh-arrow next" data-shscroll="1" aria-label="Más Shorts">' + ic('right') + '</button></div></section>';
   if (all.length > 6) all[6].insertAdjacentHTML('beforebegin', html); else feed.insertAdjacentHTML('beforeend', html);
   const sec = $('.shorts-shelf', feed);
   paintIcons(sec);
   requestAnimationFrame(() => shelfArrows($('.shorts-row', sec)));
 }
-// El apartado «Shorts»: todas las miniaturas verticales en cuadrícula.
+// El apartado «Shorts»: los tuyos en cuadrícula (si el perfil no tiene tu cuenta vinculada, lo dice y ofrece vincularla).
 async function loadShortsFeed() {
   const c = CATS.find(x => x.id === 'shorts');
   markFeed('shorts', c.title, c.sub);
   const feed = $('#feed'); feed.classList.add('sgrid'); feed.innerHTML = loading;
   try {
-    const mine = account.user && account.user.ytm;
-    const r = await api('/api/shorts?' + new URLSearchParams({ q: 'shorts', ...(mine ? { mine: 1 } : {}) }));
+    const r = await api('/api/shorts?' + new URLSearchParams({ mine: 1, q: 'shorts', subs: mineSubs() }));
     if (feedKey !== 'shorts') return;
-    feed.innerHTML = r.items.length ? shortCards('feedShorts', r.items) : '<div class="empty"><p>No hay Shorts ahora mismo.</p></div>';
+    $('#feedTitle').textContent = shortsTitle(r.source);
+    $('#feedSub').textContent = r.source === 'subs' ? 'Lo último de los canales a los que estás suscrito' : r.source === 'home' ? 'De tu inicio de YouTube y de tus suscripciones' : 'Populares ahora';
+    const note = r.linked ? '' : '<div class="sh-link"><span class="sh-link-ic">' + ic('user') + '</span><p><b>Estos no son los Shorts de tu cuenta.</b><br>Vincula tu cuenta de Google y aquí saldrán los de tus suscripciones de YouTube.</p><button class="btn" data-shlink>Vincular cuenta</button></div>';
+    feed.innerHTML = note + (r.items.length ? shortCards('feedShorts', r.items) : '<div class="empty"><p>No hay Shorts ahora mismo.</p></div>');
     paintIcons(feed);
   } catch (e) { if (feedKey !== 'shorts') return; feed.innerHTML = ''; $('#feedError').textContent = e.message; $('#feedError').hidden = false; }
 }

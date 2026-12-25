@@ -705,14 +705,33 @@ app.get('/api/comments/:id', async (req, res) => {
 
 // Shorts. /api/shorts?q=: el estante (con la sesión de YouTube, primero los shorts de tu inicio; después los del
 // buscador de YouTube con el filtro «Shorts»). /api/shorts/seq?id= o ?next=: la cadena de shorts relacionados del visor.
+// Con mine=1 son los tuyos: los de tu inicio de YouTube (sesión de YouTube Music) y los últimos de cada canal al que
+// estás suscrito (Google vinculado, en el orden de tu cuenta) o que sigues en Tonea (subs=url|url). Solo si no hay
+// nada tuyo se usan los del buscador. source: 'home' | 'subs' | 'search'; linked: si el perfil tiene tu cuenta.
 app.get('/api/shorts', async (req, res) => {
   const q = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-  const cookie = ytmCookie(req);
+  const cookie = ytmCookie(req), u = getUser(req), p = u && profileById(u.id);
+  const google = !!(p && p.google && p.google.yt);
   const items = [], seen = new Set(), add = v => { if (v && v.id && !seen.has(v.id)) { seen.add(v.id); items.push(v); } };
-  if (cookie && req.query.mine) { try { (await ytm.ytFeed(cookie)).home.filter(v => v.short).forEach(add); } catch (e) { console.warn('Shorts (inicio):', e.message); } }
-  try { (await ytm.shortsSearch(q || 'shorts', cookie)).forEach(add); }
-  catch (e) { console.warn('Shorts:', e.message); if (!items.length) return res.status(502).json({ error: 'No se pudieron cargar los Shorts.' }); }
-  res.json({ items: items.slice(0, 30) });
+  let source = 'search';
+  if (req.query.mine) {
+    if (cookie) { try { (await ytm.ytFeed(cookie)).home.filter(v => v.short).forEach(add); if (items.length) source = 'home'; } catch (e) { console.warn('Shorts (inicio):', e.message); } }
+    const channels = [], urls = new Set(), addCh = c => { if (c && c.url && !urls.has(c.url)) { urls.add(c.url); channels.push(c); } };
+    if (google) { try { (await googleSubs(p)).forEach(addCh); } catch (e) { console.warn('Shorts (suscripciones):', e.message); } }
+    for (const s of String(req.query.subs || '').split('|').slice(0, 20)) if (CHANNEL_URL.test(s)) addCh({ url: s, name: '' });
+    if (channels.length) {
+      const per = await eachLimit(channels.slice(0, 18), 4, c => ytm.channelShorts(c).catch(() => []));
+      const before = items.length;
+      // se intercalan: el más nuevo de cada canal primero, en el orden de tus suscripciones
+      for (let k = 0; k < 6; k++) for (const list of per) if (list && list[k]) add(list[k]);
+      if (items.length > before && source === 'search') source = 'subs';
+    }
+  }
+  if (!items.length) {
+    try { (await ytm.shortsSearch(q || 'shorts', cookie)).forEach(add); }
+    catch (e) { console.warn('Shorts:', e.message); return res.status(502).json({ error: 'No se pudieron cargar los Shorts.' }); }
+  }
+  res.json({ items: items.slice(0, 60), source, linked: google || !!cookie });
 });
 app.get('/api/shorts/seq', async (req, res) => {
   const id = /^[\w-]{11}$/.test(req.query.id || '') ? req.query.id : '', next = String(req.query.next || '').slice(0, 6000);
