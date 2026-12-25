@@ -266,7 +266,14 @@ window.player = (() => {
 
   /* ---- escritorio: bandeja y mini reproductor ---- */
   const desk = window.tonea && window.tonea.isElectron && window.tonea.player;
-  function report() { if (desk) { const f = cur(); window.tonea.player.state({ title: f ? titleOf(f) : '', artist: f ? f.artist || '' : '', playing: !!f && !media.paused }); } }
+  function report() {
+    const f = cur();
+    if (desk) window.tonea.player.state({ title: f ? titleOf(f) : '', artist: f ? f.artist || '' : '', playing: !!f && !media.paused });
+    // en el teléfono: los controles de la notificación y de la pantalla de bloqueo
+    if (window.toneaMediaOut) window.toneaMediaOut(f ? { title: titleOf(f), artist: f.artist || '', artwork: coverUrl(f), playing: !media.paused, duration: media.duration || f.duration || 0, position: media.currentTime || 0, kind: f.kind, owner: 'music' } : null);
+  }
+  let repT = 0;
+  media.addEventListener('timeupdate', () => { if (!media.paused && Date.now() - repT > 5000) { repT = Date.now(); report(); } });
   async function mini(on) {
     if (!desk) return;
     on = on === undefined ? !document.body.classList.contains('mini') : on;
@@ -361,5 +368,5 @@ window.player = (() => {
 
   media.addEventListener('play', () => { const np = $('#np'); if (np.hidden && np.classList.contains('is-video')) { np.hidden = false; setPip(true); } });
   const resume = at => { if (!cur()) return; if (at > 0) media.currentTime = at; toggle(); if (media.paused) toggle(); open(); };
-  return { playList, pause, collapse, open, resume, get current() { const f = cur(); return f ? f.name : null; }, get file() { return cur() || null; }, get time() { return media.currentTime || 0; }, get playing() { return !media.paused; } };
+  return { playList, pause, collapse, open, resume, toggle, prev, next: () => next(false), seek: t => { media.currentTime = Math.max(0, t); }, get duration() { return media.duration || 0; }, get current() { const f = cur(); return f ? f.name : null; }, get file() { return cur() || null; }, get time() { return media.currentTime || 0; }, get playing() { return !media.paused; } };
 })();

@@ -8,7 +8,13 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- lo que suena, en la pantalla de bloqueo y con la pantalla apagada -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- «descargar solo con Wi-Fi» -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <application>
     <service android:name="expo.modules.toneaengine.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+    <service android:name="expo.modules.toneaengine.PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+    <receiver android:name="expo.modules.toneaengine.BotonesReceiver" android:exported="false" />
   </application>
 </manifest>

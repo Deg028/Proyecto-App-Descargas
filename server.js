@@ -1239,7 +1239,11 @@ function buildArgs(job) {
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const settings = { parallel: MAX_PARALLEL };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))); } catch { /* por defecto */ }
+// Red del teléfono (la avisa la app de Android): con «solo con Wi-Fi», las descargas esperan en la cola.
+const netState = { wifi: true, metered: false, at: 0 };
+const waitingWifi = () => !!(YT_ANDROID && settings.wifiOnly && netState.wifi === false);
 function pump() {
+  if (waitingWifi()) return;
   while (running < (settings.parallel || MAX_PARALLEL) && queue.length) {
     const job = queue.shift();
     if (job.status === 'canceled') continue;
@@ -1453,7 +1457,7 @@ app.delete('/api/synced/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, dl: j.file ? dlLink(j.owner, j.file) : '', error: j.error, created: j.created });
+const publicJob = j => ({ id: j.id, title: j.title, thumbnail: j.thumbnail, kind: j.kind, format: j.format, quality: j.quality, status: j.status, percent: j.percent, speed: j.speed, eta: j.eta, file: j.file, dl: j.file ? dlLink(j.owner, j.file) : '', error: j.error, created: j.created, waiting: j.status === 'queued' && waitingWifi() ? 'wifi' : '' });
 
 // Para la app de Android: todas las descargas (de cualquier perfil), para la notificación de progreso y la de
 // «descarga completada». Solo existe en el teléfono y solo responde al propio teléfono.
@@ -1493,14 +1497,67 @@ app.post('/api/jobs/:id/resume', (req, res) => {
   j.status = 'queued'; queue.push(j); pump();
   res.json(publicJob(j));
 });
-app.get('/api/settings', (req, res) => res.json({ parallel: settings.parallel }));
+const publicSettings = () => ({ parallel: settings.parallel, wifiOnly: !!settings.wifiOnly, android: !!YT_ANDROID, wifi: netState.wifi });
+app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', (req, res) => {
-  const n = Number((req.body || {}).parallel);
-  if (![1, 2, 3, 4].includes(n)) return res.status(400).json({ error: 'Elige de 1 a 4 descargas a la vez.' });
-  settings.parallel = n;
+  const b = req.body || {};
+  if (b.parallel !== undefined) {
+    const n = Number(b.parallel);
+    if (![1, 2, 3, 4].includes(n)) return res.status(400).json({ error: 'Elige de 1 a 4 descargas a la vez.' });
+    settings.parallel = n;
+  }
+  if (b.wifiOnly !== undefined) settings.wifiOnly = !!b.wifiOnly;
   try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings)); } catch { /* sin disco */ }
   pump();
-  res.json({ parallel: n });
+  res.json(publicSettings());
+});
+// La app de Android avisa aquí cada cambio de red (solo desde el propio teléfono).
+app.post('/api/android/net', (req, res) => {
+  if (!YT_ANDROID || !isLocal(req)) return res.status(404).end();
+  const b = req.body || {}, was = netState.wifi;
+  Object.assign(netState, { wifi: !!b.wifi, metered: !!b.metered, at: Date.now() });
+  if (netState.wifi && !was) pump();   // volvió el Wi-Fi: siguen las descargas en espera
+  res.json({ ok: true });
+});
+
+// ---------- estados de WhatsApp (solo en el teléfono, con el permiso de todos los archivos) ----------
+const WA_DIRS = [
+  '/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/.Statuses',
+  '/storage/emulated/0/WhatsApp/Media/.Statuses',
+  '/storage/emulated/0/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/.Statuses',
+  '/storage/emulated/0/WhatsApp Business/Media/.Statuses'
+];
+const WA_MEDIA = /\.(jpe?g|png|webp|mp4|3gp|mkv)$/i, WA_VIDEO = /\.(mp4|3gp|mkv)$/i;
+app.get('/api/statuses', (req, res) => {
+  if (!YT_ANDROID) return res.json({ available: false, items: [] });
+  const items = [];
+  WA_DIRS.forEach((d, k) => {
+    let names = [];
+    try { names = fs.readdirSync(d); } catch { return; }
+    for (const n of names) {
+      if (!WA_MEDIA.test(n)) continue;
+      try { const st = fs.statSync(path.join(d, n)); items.push({ d: k, name: n, size: st.size, mtime: st.mtimeMs, kind: WA_VIDEO.test(n) ? 'video' : 'image', src: '/api/statuses/file/' + k + '/' + encodeURIComponent(n) }); } catch { /* se borró */ }
+    }
+  });
+  const saved = path.join(userDir(req), 'Estados de WhatsApp');
+  const have = new Set(fs.existsSync(saved) ? fs.readdirSync(saved) : []);
+  res.json({ available: WA_DIRS.some(d => fs.existsSync(d)), items: items.sort((a, b) => b.mtime - a.mtime).map(i => ({ ...i, saved: have.has(i.name) })) });
+});
+const waFile = (d, name) => { const dir = WA_DIRS[Number(d)], n = path.basename(String(name || '')); if (!YT_ANDROID || !dir || !WA_MEDIA.test(n)) return null; const full = path.join(dir, n); return fs.existsSync(full) ? full : null; };
+app.get('/api/statuses/file/:d/:name', (req, res) => { const f = waFile(req.params.d, req.params.name); f ? res.sendFile(f) : res.status(404).end(); });
+// Se guardan en «Estados de WhatsApp» dentro de la carpeta de descargas: la app los avisa a la galería.
+app.post('/api/statuses/save', (req, res) => {
+  const list = Array.isArray((req.body || {}).items) ? req.body.items.slice(0, 200) : [];
+  const dest = path.join(userDir(req), 'Estados de WhatsApp');
+  try { fs.mkdirSync(dest, { recursive: true }); } catch (e) { return res.status(500).json({ error: 'No se pudo crear la carpeta: ' + e.message }); }
+  let saved = 0;
+  for (const it of list) {
+    const f = waFile(it && it.d, it && it.name);
+    if (!f) continue;
+    const to = path.join(dest, path.basename(f));
+    try { if (!fs.existsSync(to)) fs.copyFileSync(f, to); saved++; } catch { /* sin espacio */ }
+  }
+  res.json({ saved, folder: dest });
 });
 // Espacio libre en el disco (o la memoria del teléfono) donde se guardan las descargas.
 app.get('/api/storage', (req, res) => {

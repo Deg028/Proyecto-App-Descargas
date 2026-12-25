@@ -48,7 +48,8 @@
           }
         }
       ],
-      "./plugins/with-share-target"
+      "./plugins/with-share-target",
+      "./plugins/with-pip"
     ]
   }
 }

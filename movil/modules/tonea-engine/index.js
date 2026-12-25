@@ -18,3 +18,17 @@ export const openCastSettings = () => (Native ? Native.openCastSettings() : fals
 export const takeShared = () => (Native ? Native.takeShared() : '');
 export const onShare = cb => (Native && Native.addListener ? Native.addListener('onShare', e => cb(e && e.text)) : { remove() {} });
 export const status = () => (Native ? Native.status() : { started: false, error: 'Solo en Android' });
+// Lo que suena, en la notificación y la pantalla de bloqueo: { title, artist, artwork, playing, duration, position } o { clear: true }
+export const media = m => { if (Native) Native.media(m || { clear: true }); };
+// Botones de la notificación, la pantalla de bloqueo y los auriculares: 'play' | 'pause' | 'next' | 'prev' | 'seek:<segundos>'
+export const onMediaCmd = cb => (Native && Native.addListener ? Native.addListener('onMediaCmd', e => cb(e && e.cmd)) : { remove() {} });
+// Ventana flotante (imagen en imagen) con la proporción del video; pipAuto: entrar sola al salir de la app
+export const pip = (w, h) => (Native ? Native.pip(Number(w) || 16, Number(h) || 9) : false);
+export const pipAuto = (on, w, h) => { if (Native) Native.pipAuto(!!on, Number(w) || 16, Number(h) || 9); };
+export const onPip = cb => (Native && Native.addListener ? Native.addListener('onPip', e => cb(!!(e && e.on))) : { remove() {} });
+// Brillo de la pantalla (0..1; null = el del sistema), volumen de la música (0..1) y sus valores actuales
+export const brightness = v => (Native ? Native.brightness(v == null ? -1 : Number(v)) : false);
+export const volume = v => (Native ? Native.volume(Number(v) || 0) : false);
+export const levels = () => (Native ? Native.levels() : { volume: 1, brightness: 0.5 });
+// 'landscape' (pantalla completa) | 'portrait' | 'auto'
+export const orientation = mode => (Native ? Native.orientation(String(mode || 'auto')) : false);

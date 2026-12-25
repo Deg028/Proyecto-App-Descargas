@@ -1,14 +1,31 @@
 package expo.modules.toneaengine
 
+import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.system.Os
 import android.util.Log
+import android.util.Rational
+import android.view.WindowManager
+import androidx.core.app.OnPictureInPictureModeChangedProvider
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import expo.modules.kotlin.modules.Module
@@ -49,13 +66,130 @@ class ToneaEngineModule : Module() {
 
   private fun allFilesAccess() = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
 
+  // ---- ventana flotante (imagen en imagen) ----
+  @Volatile private var pipAuto = false
+  @Volatile private var pipW = 16.0
+  @Volatile private var pipH = 9.0
+  @Volatile private var ultimoPip: Boolean? = null
+  private var pipAct: WeakReference<Activity>? = null
+  private val ui = Handler(Looper.getMainLooper())
+
+  // Android acepta proporciones entre 1:2,39 y 2,39:1
+  @android.annotation.TargetApi(Build.VERSION_CODES.O)
+  private fun pipParams(w: Double, h: Double): PictureInPictureParams.Builder {
+    val r = if (w > 0 && h > 0) (w / h).coerceIn(0.42, 2.38) else 16.0 / 9
+    return PictureInPictureParams.Builder().setAspectRatio(Rational((r * 1000).roundToInt(), 1000))
+  }
+  private fun entrarPip(w: Double, h: Double): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+    val act = appContext.currentActivity ?: return false
+    if (!act.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+    vigilarPip()
+    act.runOnUiThread {
+      val ok = try { act.enterPictureInPictureMode(pipParams(w, h).build()) } catch (e: Exception) { Log.w(TAG, "pip: ${e.message}"); false }
+      if (ok) { enviarPip(true); seguirPip(act) }
+    }
+    return true
+  }
+  // Aviso a la interfaz cuando se entra o se sale de la ventana flotante (para mostrar solo el video)
+  private fun vigilarPip() {
+    val act = appContext.currentActivity ?: return
+    if (pipAct?.get() === act) return
+    pipAct = WeakReference(act)
+    (act as? OnPictureInPictureModeChangedProvider)?.addOnPictureInPictureModeChangedListener(
+      Consumer<PictureInPictureModeChangedInfo> { info -> enviarPip(info.isInPictureInPictureMode); if (info.isInPictureInPictureMode) seguirPip(act) }
+    )
+  }
+  // respaldo por si el aviso de Android no llega: se mira cada segundo hasta que sale de la ventana flotante
+  private fun seguirPip(act: Activity) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+    ui.postDelayed(object : Runnable {
+      override fun run() {
+        if (act.isDestroyed) return enviarPip(false)
+        if (act.isInPictureInPictureMode) ui.postDelayed(this, 1000) else enviarPip(false)
+      }
+    }, 1000)
+  }
+  private fun enviarPip(on: Boolean) {
+    if (ultimoPip == on) return
+    ultimoPip = on
+    try { sendEvent("onPip", mapOf("on" to on)) } catch (e: Exception) { Log.w(TAG, "pip aviso: ${e.message}") }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("ToneaEngine")
 
     Function("hasAllFilesAccess") { allFilesAccess() }
 
     // «Descargar con Tonea» (menú Compartir): con la app ya abierta llega como evento; al abrirla, se lee una vez.
-    Events("onShare")
+    // onMediaCmd: botones de la notificación, de la pantalla de bloqueo y de los auriculares. onPip: ventana flotante.
+    Events("onShare", "onMediaCmd", "onPip")
+    OnCreate { Reproduccion.onCmd = { c -> try { sendEvent("onMediaCmd", mapOf("cmd" to c)) } catch (e: Exception) { Log.w(TAG, "orden: ${e.message}") } } }
+    OnDestroy { Reproduccion.onCmd = null }
+
+    // Lo que suena (canción o video) en la notificación y la pantalla de bloqueo: { title, artist, artwork, playing,
+    // duration, position, kind } o { clear: true }
+    Function("media") { m: Map<String, Any?> -> Reproduccion.actualizar(context, m) }
+
+    // Ventana flotante (imagen en imagen) con la proporción del video; pipAuto: entrar sola al salir de la app
+    Function("pip") { w: Double, h: Double -> entrarPip(w, h) }
+    Function("pipAuto") { on: Boolean, w: Double, h: Double ->
+      pipAuto = on; pipW = w; pipH = h
+      val act = appContext.currentActivity
+      if (act != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        act.runOnUiThread { try { act.setPictureInPictureParams(pipParams(w, h).setAutoEnterEnabled(on).build()) } catch (e: Exception) { Log.w(TAG, "pip auto: ${e.message}") } }
+      }
+      vigilarPip()
+    }
+    OnUserLeavesActivity {
+      // Android 12 o más nuevo entra solo (setAutoEnterEnabled); antes hay que pedirlo al salir
+      if (pipAuto && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) entrarPip(pipW, pipH)
+    }
+    OnActivityEntersForeground {
+      vigilarPip()
+      appContext.currentActivity?.let { a -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) enviarPip(a.isInPictureInPictureMode) }
+    }
+
+    // Brillo de la pantalla (solo mientras Tonea está delante): 0..1; negativo = el del sistema
+    Function("brightness") { v: Double ->
+      val act = appContext.currentActivity ?: return@Function false
+      act.runOnUiThread {
+        val lp = act.window.attributes
+        lp.screenBrightness = if (v < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else v.toFloat().coerceIn(0.01f, 1f)
+        act.window.attributes = lp
+      }
+      true
+    }
+    // Volumen de la música: 0..1, sin el control de volumen de Android en pantalla
+    Function("volume") { v: Double ->
+      val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+      try { am.setStreamVolume(AudioManager.STREAM_MUSIC, (v.coerceIn(0.0, 1.0) * max).roundToInt(), 0); true } catch (e: Exception) { false }
+    }
+    Function("levels") {
+      val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+      val win = appContext.currentActivity?.window?.attributes?.screenBrightness ?: -1f
+      val bri = if (win >= 0f) win.toDouble() else try { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255.0 } catch (e: Exception) { 0.5 }
+      mapOf("volume" to vol, "brightness" to bri.coerceIn(0.0, 1.0))
+    }
+    // Orientación: 'landscape' (pantalla completa, sin barras del sistema), 'portrait' o 'auto'
+    Function("orientation") { mode: String ->
+      val act = appContext.currentActivity ?: return@Function false
+      act.runOnUiThread {
+        act.requestedOrientation = when (mode) {
+          "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+          "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+          else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        val ic = WindowCompat.getInsetsController(act.window, act.window.decorView)
+        if (mode == "landscape") {
+          ic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+          ic.hide(WindowInsetsCompat.Type.systemBars())
+        } else ic.show(WindowInsetsCompat.Type.systemBars())
+      }
+      true
+    }
     OnNewIntent { intent -> sharedText(intent)?.let { sendEvent("onShare", mapOf("text" to it)) } }
     Function("takeShared") {
       val act = appContext.currentActivity ?: return@Function ""
@@ -178,6 +312,7 @@ class ToneaEngineModule : Module() {
       started = true
       startMediaScan(ctx, dl)
       Descargas.vigilar(ctx, PORT)   // notificaciones de las descargas
+      Red.vigilar(ctx, PORT)         // Wi-Fi o datos, para «descargar solo con Wi-Fi»
     } catch (e: Throwable) {
       error = e.message ?: e.toString()
       Log.e(TAG, "No se pudo preparar el motor", e)
@@ -202,7 +337,8 @@ class ToneaEngineModule : Module() {
   // Las canciones nuevas (o borradas) se avisan a Android para que aparezcan en los reproductores y en la galería de música.
   private fun startMediaScan(ctx: Context, dir: File) {
     val known = HashMap<String, Long>()
-    val media = Regex("\\.(mp3|m4a|opus|ogg|wav|flac|aac|mp4|webm|mkv|mov)$", RegexOption.IGNORE_CASE)
+    // también imágenes y 3gp: los estados de WhatsApp que se guardan en «Estados de WhatsApp»
+    val media = Regex("\\.(mp3|m4a|opus|ogg|wav|flac|aac|mp4|webm|mkv|mov|3gp|jpg|jpeg|png|webp)$", RegexOption.IGNORE_CASE)
     var first = true
     scanner.scheduleWithFixedDelay({
       try {

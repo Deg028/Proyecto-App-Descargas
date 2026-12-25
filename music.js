@@ -194,7 +194,8 @@ function ytVideo(n) {
     return {
       id: n.content_id, url: ytWatch(n.content_id), title: str(n.metadata && n.metadata.title), channel: (parts[0] || [])[0] || '', channelUrl: '',
       thumbnail: (img && img.image && img.image[0] && img.image[0].url) || ytThumb(n.content_id), duration: (n.duration && n.duration.seconds) || 0,
-      views: parseViews((parts[1] || []).find(t => /vista|view|visualiz/i.test(t)))
+      views: parseViews((parts[1] || []).find(t => /vista|view|visualiz/i.test(t))),
+      ago: (parts[1] || []).find(t => /^hace\s|\sago$|^(streamed|emitido)/i.test(t)) || ''
     };
   }
   if (n.type === 'ShortsLockupView') {
@@ -208,7 +209,8 @@ function ytVideo(n) {
     id, url: ytWatch(id), title: str(n.title), channel: str(n.author && n.author.name),
     channelUrl: /^UC[\w-]{20,}$/.test(ch || '') ? 'https://www.youtube.com/channel/' + ch : '',
     thumbnail: bigThumb((n.thumbnails && n.thumbnails[0] && n.thumbnails[0].url) || '') || ytThumb(id), duration: secs(n.duration),
-    views: parseViews(str(n.view_count || n.short_view_count))
+    views: parseViews(str(n.view_count || n.short_view_count)),
+    ago: str(n.published)
   };
 }
 function pageVideos(page) {

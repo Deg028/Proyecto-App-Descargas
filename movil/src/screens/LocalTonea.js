@@ -83,6 +83,17 @@ export default function LocalTonea({ onUsePc }) {
     return () => { sub.remove(); app.remove(); };
   }, [phase, deliverShare]);
 
+  // Botones de la notificación de lo que suena (y de la pantalla de bloqueo y los auriculares) → la interfaz.
+  // Ventana flotante: la interfaz muestra solo el video mientras está en la ventana pequeña.
+  const [pip, setPip] = useState(false);
+  const inject = useCallback(js => { if (web.current) web.current.injectJavaScript(js + '; true;'); }, []);
+  useEffect(() => {
+    if (phase !== 'listo') return;
+    const a = Engine.onMediaCmd(cmd => cmd && inject(`window.toneaMediaCmd && window.toneaMediaCmd(${JSON.stringify(String(cmd))})`));
+    const b = Engine.onPip(on => { setPip(on); inject(`window.toneaPipChanged && window.toneaPipChanged(${on ? 'true' : 'false'})`); });
+    return () => { a.remove(); b.remove(); Engine.media({ clear: true }); Engine.brightness(null); Engine.pipAuto(false); };
+  }, [phase, inject]);
+
   // Android 13 o más nuevo: permiso para las notificaciones de las descargas (se pide una vez, ya con Tonea abierto)
   useEffect(() => {
     if (phase !== 'listo' || Platform.OS !== 'android' || Platform.Version < 33) return;
@@ -119,6 +130,13 @@ export default function LocalTonea({ onUsePc }) {
       try { await Share.share({ message, url: msg.url, title: msg.title || 'Compartir' }, { dialogTitle: 'Compartir' }); } catch { flash('No se pudo abrir el menú de compartir.'); }
     } else if (msg.type === 'saved') flash('Ya está guardado en el teléfono: ' + shortPath(downloads));
     else if (msg.type === 'ytm-login') { ytmSent.current = false; setYtm(true); }
+    else if (msg.type === 'media') Engine.media(msg);
+    else if (msg.type === 'pip') Engine.pip(msg.w, msg.h);
+    else if (msg.type === 'pip-auto') Engine.pipAuto(msg.on, msg.w, msg.h);
+    else if (msg.type === 'brightness') Engine.brightness(msg.reset ? null : msg.value);
+    else if (msg.type === 'volume') Engine.volume(msg.value);
+    else if (msg.type === 'levels-get') inject(`window.toneaLevels && window.toneaLevels(${JSON.stringify(Engine.levels())})`);
+    else if (msg.type === 'orientation') Engine.orientation(msg.mode);
     else if (msg.type === 'cast') {
       // La WebView no tiene Chromecast: se duplica la pantalla del teléfono en el TV, o se abre el video en la app de
       // YouTube (que sí envía al Chromecast o al TV).
@@ -184,10 +202,10 @@ export default function LocalTonea({ onUsePc }) {
         }}
         onNavigationStateChange={n => setCanBack(n.canGoBack)}
         onLoadEnd={() => { webReady.current = true; if (pendingShare.current) setTimeout(() => deliverShare(pendingShare.current), 600); }}
-        onContentProcessDidTerminate={() => web.current && web.current.reload()}
+        onContentProcessDidTerminate={() => { Engine.media({ clear: true }); if (web.current) web.current.reload(); }}
         startInLoadingState renderLoading={() => <View style={[s.fill, s.center]}><ActivityIndicator color={C.accent} size="large" /></View>}
       />
-      {ytm && (
+      {ytm && !pip && (
         <View style={s.overlay}>
           <View style={s.bar}>
             <Text style={s.barT} accessibilityRole="header">Iniciar sesión en YouTube Music</Text>
@@ -201,7 +219,7 @@ export default function LocalTonea({ onUsePc }) {
           />
         </View>
       )}
-      {!!note && <View style={s.toast} accessibilityLiveRegion="polite"><Text style={s.toastT}>{note}</Text></View>}
+      {!!note && !pip && <View style={s.toast} accessibilityLiveRegion="polite"><Text style={s.toastT}>{note}</Text></View>}
     </SafeAreaView>
   );
 }

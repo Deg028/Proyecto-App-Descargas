@@ -63,6 +63,8 @@
           <button type="button" class="bar-btn" id="heroPaste" aria-label="Pegar el enlace copiado" title="Pegar enlace"><i data-icon="clipboard"></i></button>
         </form>
         <p class="muted small hero-hint">Tus recomendaciones y la música están en <button type="button" class="link" data-view="explore">Explorar</button>.</p>
+        <!-- accesos rápidos (sin videos): sitios, lo último que descargaste y los estados de WhatsApp -->
+        <div class="hero-quick" id="heroQuick"></div>
       </div>
       <button type="button" class="paste-chip" id="pasteChip" hidden><i data-icon="clipboard"></i><span>Abrir el enlace copiado <b id="pasteHost"></b></span></button>
       <!-- tus canales y los artistas de tu biblioteca -->
@@ -118,6 +120,23 @@
             <img id="wpPoster" alt="" hidden>
             <button class="wp-shield" id="wpShield" aria-label="Reproducir o pausar"></button>
             <div class="wp-state" id="wpState" hidden></div>
+            <div class="wp-dim" id="wpDim" aria-hidden="true"></div>
+            <!-- barra de arriba: minimizar, título (en pantalla completa), ventana flotante, bloqueo y más opciones -->
+            <div class="wp-top" id="wpTop">
+              <button class="icon-btn" id="wpBack" aria-label="Minimizar el video" title="Minimizar"><i data-icon="down"></i></button>
+              <span class="wp-ttl" id="wpTtl"></span>
+              <button class="icon-btn" id="wpPipBtn" aria-label="Ventana flotante" title="Ventana flotante" hidden><i data-icon="mini"></i></button>
+              <button class="icon-btn" id="wpLock" aria-label="Bloquear la pantalla" title="Bloquear"><i data-icon="lock"></i></button>
+              <button class="icon-btn" id="wpMore" aria-label="Más opciones" title="Más opciones"><i data-icon="more"></i></button>
+            </div>
+            <!-- centro: atrás 10 s, reproducir o pausar, adelante 10 s -->
+            <div class="wp-center" id="wpCenter">
+              <button class="wp-cbtn" id="wpRew" aria-label="Atrás 10 segundos"><i data-icon="rew10"></i></button>
+              <button class="wp-cbtn big" id="wpBig" aria-label="Reproducir"><i data-icon="play"></i></button>
+              <button class="wp-cbtn" id="wpFwd" aria-label="Adelante 10 segundos"><i data-icon="fwd10"></i></button>
+            </div>
+            <button class="wp-unlock" id="wpUnlock" aria-label="Desbloquear la pantalla" hidden><i data-icon="lock"></i><span>Toca para desbloquear</span></button>
+            <div class="wp-level" id="wpLevel" aria-hidden="true"><i data-icon="sun"></i><b><s></s></b><span></span></div>
             <!-- ventanilla: el video sigue en una esquina al cambiar de pantalla -->
             <div class="pip-ctl" id="pipCtl">
               <button class="pip-btn" id="pipExpand" aria-label="Volver al video" title="Volver al video"><i data-icon="maximize"></i></button>
@@ -129,6 +148,7 @@
               <input type="range" id="wpSeek" min="0" max="1000" value="0" aria-label="Posición">
               <div class="wp-row">
                 <button class="icon-btn" id="wpPlay" aria-label="Reproducir"><i data-icon="play"></i></button>
+                <button class="icon-btn" id="wpNext" aria-label="Siguiente video" title="Siguiente video"><i data-icon="next"></i></button>
                 <span class="wp-time" id="wpTime">0:00 / 0:00</span>
                 <span class="grow"></span>
                 <button class="icon-btn" id="wpMute" aria-label="Silenciar"><i data-icon="volume"></i></button>
@@ -140,7 +160,7 @@
                 <button class="icon-btn" id="wpFull" aria-label="Pantalla completa"><i data-icon="expand"></i></button>
               </div>
             </div>
-            <!-- toques a los lados: atrás o adelante 5 s por toque (5, 10, 15…) -->
+            <!-- doble toque a los lados: atrás o adelante 10 s (y 10 más con cada toque seguido) -->
             <div class="wp-tap left" id="wpTapL" aria-hidden="true"><span></span></div>
             <div class="wp-tap right" id="wpTapR" aria-hidden="true"><span></span></div>
             <!-- calidad, subtítulos y modo cine -->
@@ -151,11 +171,12 @@
             <button role="tab" data-sv="song" aria-selected="false">Canción</button><button role="tab" data-sv="video" class="on" aria-selected="true">Video</button>
           </div>
 
-          <h1 class="watch-title" id="wTitle"></h1>
+          <h1 class="watch-title" id="wTitle" title="Ver el título completo"></h1>
+          <p class="watch-meta" id="wInfoLine"></p>
           <div class="watch-actions">
+            <button class="pill primary" id="btnGoDl"><i data-icon="download"></i>Descargar</button>
             <button class="pill" id="btnLike" aria-pressed="false"><i data-icon="thumb"></i><span id="wLikes">Me gusta</span></button>
             <button class="pill" id="btnShare"><i data-icon="share"></i>Compartir</button>
-            <button class="pill" id="btnGoDl"><i data-icon="download"></i>Descargar</button>
           </div>
 
           <div class="channel">
@@ -164,8 +185,9 @@
             <button class="sub-btn" id="btnSub" aria-pressed="false">Suscribirse</button>
           </div>
 
-          <section class="dl" aria-labelledby="dlTitle">
-            <h2 class="sub-title" id="dlTitle">Descargar</h2>
+          <div class="dl-scrim" id="dlScrim" hidden></div>
+          <section class="dl" id="dlSheet" aria-labelledby="dlTitle">
+            <div class="dl-head"><h2 class="sub-title" id="dlTitle">Descargar</h2><button class="icon-btn" id="btnCloseDl" aria-label="Cerrar"><i data-icon="close"></i></button></div>
             <div class="dl-state" id="dlState" role="status"></div>
             <div id="dlBody" hidden>
               <div class="segmented" role="tablist" aria-label="Tipo de descarga">
@@ -275,6 +297,7 @@
       <section class="panel">
         <h1 class="feed-title">Descargas</h1>
         <p class="storage-line muted small" id="storageInfo" hidden></p>
+        <div class="job-tools" id="jobTools" hidden></div>
         <div id="jobList" class="list"></div>
         <div id="jobEmpty" class="empty" hidden><i data-icon="download"></i><p>No hay descargas todavía.</p><button class="btn primary" data-go="home">Buscar videos</button></div>
         <div id="syncBox" hidden>
@@ -289,23 +312,35 @@
     <!-- BIBLIOTECA -->
     <section id="view-library" class="view" aria-label="Biblioteca">
       <section class="panel">
+        <div class="segmented lib-switch" role="tablist" aria-label="Biblioteca o historial"><button role="tab" class="on" aria-selected="true" data-view="library">Archivos</button><button role="tab" aria-selected="false" data-view="history">Historial</button></div>
         <h1 class="feed-title">Biblioteca</h1>
         <div class="filters lib-filters" id="libFilters" role="group" aria-label="Apartados de la biblioteca">
           <!-- apartados: Música, YouTube, Shorts, TikTok, Instagram, Facebook, Otros (los pinta app.js) -->
         </div>
         <div class="lib-tools" id="libTools" hidden>
           <label class="lib-search"><i data-icon="search"></i><input id="libQ" type="search" placeholder="Buscar" aria-label="Buscar en tu biblioteca" autocomplete="off"></label>
+          <button class="icon-btn ghost" id="libViewBtn" aria-label="Ver en cuadrícula" title="Cuadrícula o lista"><i data-icon="grid"></i></button>
+          <button class="icon-btn ghost" id="libSelBtn" aria-label="Seleccionar varios" title="Seleccionar"><i data-icon="checks"></i></button>
           <select id="libSort" aria-label="Ordenar la biblioteca"><option value="new">Más recientes</option><option value="old">Más antiguos</option><option value="name">Nombre (A–Z)</option><option value="size">Más pesados</option><option value="dur">Más largos</option></select>
         </div>
         <p class="muted small" id="libInfo"></p>
         <div id="libList" class="list"></div>
         <div id="libEmpty" class="empty" hidden><i data-icon="music"></i><p>Aquí verás lo que descargues.</p></div>
+        <!-- selección de varios archivos -->
+        <div class="sel-bar" id="selBar" hidden>
+          <button class="icon-btn" id="selCancel" aria-label="Terminar la selección"><i data-icon="close"></i></button>
+          <span class="sel-count" id="selCount">0 seleccionados</span>
+          <button class="btn secondary" id="selAll">Todos</button>
+          <button class="icon-btn" id="selPriv" aria-label="Mover a la carpeta privada" title="Carpeta privada"><i data-icon="lock"></i></button>
+          <button class="icon-btn danger" id="selDel" aria-label="Eliminar los seleccionados" title="Eliminar"><i data-icon="trash"></i></button>
+        </div>
       </section>
     </section>
 
     <!-- HISTORIAL -->
     <section id="view-history" class="view" aria-label="Historial">
       <section class="panel">
+        <div class="segmented lib-switch" role="tablist" aria-label="Biblioteca o historial"><button role="tab" aria-selected="false" data-view="library">Archivos</button><button role="tab" class="on" aria-selected="true" data-view="history">Historial</button></div>
         <div class="title-row"><h1 class="feed-title">Historial</h1><button class="link" id="btnClearHist">Borrar historial</button></div>
         <div class="filters" id="histFilters">
           <button class="chip-btn on" data-h="history">Vistos</button><button class="chip-btn" data-h="liked">Me gusta</button>
