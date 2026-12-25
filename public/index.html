@@ -45,7 +45,7 @@
     </form>
     <div class="top-actions">
       <button class="icon-btn ghost" data-view="downloads" id="btnQueue" aria-label="Descargas"><i data-icon="download"></i><b class="badge" id="topCount" hidden></b></button>
-      <button class="icon-btn ghost" id="btnTheme" aria-label="Cambiar tema y color"><i data-icon="palette"></i></button>
+      <button class="icon-btn ghost" id="btnTheme" aria-label="Ajustes" title="Ajustes"><i data-icon="gear"></i></button>
       <button class="sign-btn" id="btnAccount">Iniciar sesión</button>
     </div>
   </header>
@@ -274,6 +274,7 @@
     <section id="view-downloads" class="view" aria-label="Descargas">
       <section class="panel">
         <h1 class="feed-title">Descargas</h1>
+        <p class="storage-line muted small" id="storageInfo" hidden></p>
         <div id="jobList" class="list"></div>
         <div id="jobEmpty" class="empty" hidden><i data-icon="download"></i><p>No hay descargas todavía.</p><button class="btn primary" data-go="home">Buscar videos</button></div>
         <div id="syncBox" hidden>
@@ -291,6 +292,10 @@
         <h1 class="feed-title">Biblioteca</h1>
         <div class="filters lib-filters" id="libFilters" role="group" aria-label="Apartados de la biblioteca">
           <!-- apartados: Música, YouTube, Shorts, TikTok, Instagram, Facebook, Otros (los pinta app.js) -->
+        </div>
+        <div class="lib-tools" id="libTools" hidden>
+          <label class="lib-search"><i data-icon="search"></i><input id="libQ" type="search" placeholder="Buscar" aria-label="Buscar en tu biblioteca" autocomplete="off"></label>
+          <select id="libSort" aria-label="Ordenar la biblioteca"><option value="new">Más recientes</option><option value="old">Más antiguos</option><option value="name">Nombre (A–Z)</option><option value="size">Más pesados</option><option value="dur">Más largos</option></select>
         </div>
         <p class="muted small" id="libInfo"></p>
         <div id="libList" class="list"></div>
@@ -415,6 +420,19 @@
   <div class="sheet-head"><h2 id="shareH">Compartir</h2><button class="icon-btn" id="btnCloseShare" aria-label="Cerrar"><i data-icon="close"></i></button></div>
   <div class="share-prev"><img id="shareThumb" alt="" loading="lazy"><span><b id="shareTitle"></b><small class="muted" id="shareUrl"></small></span></div>
   <div class="share-grid" id="shareGrid"></div>
+</div>
+
+<!-- Ajustes -->
+<div class="sheet" id="sheetSettings" role="dialog" aria-modal="true" aria-label="Ajustes" hidden>
+  <div class="grab"></div>
+  <div class="sheet-head"><h2>Ajustes</h2><button class="icon-btn" id="btnCloseSettings" aria-label="Cerrar"><i data-icon="close"></i></button></div>
+  <div id="settingsBody" class="settings-body"></div>
+</div>
+<!-- Acciones (menú de un archivo, PIN, renombrar…) -->
+<div class="sheet act-sheet" id="sheetActions" role="dialog" aria-modal="true" aria-labelledby="actTitle" hidden>
+  <div class="grab"></div>
+  <div class="sheet-head"><h2 id="actTitle"></h2><button class="icon-btn" id="btnCloseActions" aria-label="Cerrar"><i data-icon="close"></i></button></div>
+  <div id="actBody"></div>
 </div>
 
 <!-- Descargar con Tonea: lo que se comparte desde YouTube, TikTok, Instagram, Facebook… (menú Compartir del teléfono) -->

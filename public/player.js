@@ -16,7 +16,7 @@ window.player = (() => {
   };
   let queue = [], order = [], pos = -1, lyrics = null, sleepT = 0, sleepEnd = 0, sleepAtEnd = false, sleepTick = 0;
   const cur = () => queue[order[pos]];
-  const fileUrl = n => '/files/' + encodeURIComponent(n);
+  const fileUrl = n => '/files/' + encodeURIComponent(n) + (window.toneaPv ? '?pv=' + encodeURIComponent(window.toneaPv) : '');   // con la carpeta privada abierta
   const coverUrl = f => (f.cover ? fileUrl(f.cover) : f.thumbnail || '');
   const titleOf = f => f.title || cleanName(f.name);
 

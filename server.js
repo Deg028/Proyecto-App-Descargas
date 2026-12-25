@@ -1228,13 +1228,19 @@ function buildArgs(job) {
   if (job.format === 'mp4') f = `bv*${h}[vcodec^=avc1]+ba[acodec^=mp4a]/bv*${h}+ba/b${h}`;
   else if (job.format === 'webm') f = `bv*${h}[ext=webm]+ba[ext=webm]/bv*${h}+ba/b${h}`;
   else f = `bv*${h}+ba/b${h}`;
+  // subtítulos (español e inglés, también los automáticos) dentro del video
+  if (job.subs) base.push('--write-subs', '--write-auto-subs', '--sub-langs', 'es,es-419,en', '--embed-subs');
   // --remux-video también cubre los archivos que ya vienen en un solo flujo (no pasan por la mezcla de video y audio)
   const remux = job.format === 'mp4' || job.format === 'mkv' ? ['--remux-video', job.format] : [];
   return [...base, '-f', f, '--merge-output-format', job.format, ...remux, '--', job.url];
 }
 
+// Ajustes del equipo (los guarda la pantalla «Ajustes»): cuántas descargas van a la vez.
+const SETTINGS_FILE = path.join(DATA, 'settings.json');
+const settings = { parallel: MAX_PARALLEL };
+try { Object.assign(settings, JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))); } catch { /* por defecto */ }
 function pump() {
-  while (running < MAX_PARALLEL && queue.length) {
+  while (running < (settings.parallel || MAX_PARALLEL) && queue.length) {
     const job = queue.shift();
     if (job.status === 'canceled') continue;
     running++;
@@ -1288,9 +1294,14 @@ function runJob(job) {
     p.on('close', code => {
       if (buf) onLine(buf);
       job.proc = null;
-      if (job.status === 'canceled') return resolve();
+      if (job.status === 'canceled' || job.status === 'paused') return resolve();
       if (code === 0 && job.file) { job.status = 'done'; job.percent = 100; job.speed = ''; job.eta = ''; finishJob(job); }
-      else {
+      else if (job.subs) {
+        // YouTube limita a veces los subtítulos automáticos («demasiadas solicitudes»): se baja sin ellos
+        console.warn('Subtítulos: se reintenta sin ellos:', errTail.trim().split('\n').filter(Boolean).pop());
+        Object.assign(job, { subs: false, status: 'queued', percent: 0, speed: '', eta: '', file: null, error: null, fid: null, stream: 0, streamMax: 0 });
+        queue.push(job);
+      } else {
         const last = errTail.trim().split('\n').filter(Boolean).pop() || 'La descarga falló.';
         job.error = friendlyError(last);
         if (!job.autoUpdated && OUTDATED.test(errTail)) {
@@ -1363,7 +1374,7 @@ function readOptions(b) {
   let quality;
   if (kind === 'audio') quality = [128, 192, 256, 320].includes(Number(b.quality)) ? Number(b.quality) : 192;
   else quality = b.quality === 'best' ? 'best' : [144, 240, 360, 480, 720, 1080, 1440, 2160].includes(Number(b.quality)) ? Number(b.quality) : 720;
-  return { kind, format, quality, sponsor: !!b.sponsor, lyrics: b.lyrics !== false, cover: b.cover !== false };
+  return { kind, format, quality, sponsor: !!b.sponsor, lyrics: b.lyrics !== false, cover: b.cover !== false, subs: kind === 'video' && !!b.subs };
 }
 function addJob(it, opts, owner, dir, created, syncId) {
   const job = {
@@ -1465,6 +1476,40 @@ app.post('/api/jobs/:id/retry', (req, res) => {
   res.json(publicJob(j));
 });
 
+// Pausar: se detiene yt-dlp y el trozo descargado se queda; al reanudar, yt-dlp sigue donde iba.
+const ownJob = (req, res) => { const j = jobs.get(req.params.id); if (!j || j.owner !== ownerOf(req)) { res.status(404).json({ error: 'No existe esa descarga.' }); return null; } return j; };
+app.post('/api/jobs/:id/pause', (req, res) => {
+  const j = ownJob(req, res); if (!j) return;
+  if (!['queued', 'downloading'].includes(j.status) || j.convert) return res.status(409).json({ error: 'Solo se pueden pausar las descargas en curso.' });
+  const running = j.status === 'downloading';
+  Object.assign(j, { status: 'paused', speed: '', eta: '' });
+  const qi = queue.indexOf(j); if (qi >= 0) queue.splice(qi, 1);
+  if (running) killTree(j.proc);
+  res.json(publicJob(j));
+});
+app.post('/api/jobs/:id/resume', (req, res) => {
+  const j = ownJob(req, res); if (!j) return;
+  if (j.status !== 'paused') return res.status(409).json({ error: 'Esa descarga no está en pausa.' });
+  j.status = 'queued'; queue.push(j); pump();
+  res.json(publicJob(j));
+});
+app.get('/api/settings', (req, res) => res.json({ parallel: settings.parallel }));
+app.put('/api/settings', (req, res) => {
+  const n = Number((req.body || {}).parallel);
+  if (![1, 2, 3, 4].includes(n)) return res.status(400).json({ error: 'Elige de 1 a 4 descargas a la vez.' });
+  settings.parallel = n;
+  try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings)); } catch { /* sin disco */ }
+  pump();
+  res.json({ parallel: n });
+});
+// Espacio libre en el disco (o la memoria del teléfono) donde se guardan las descargas.
+app.get('/api/storage', (req, res) => {
+  const dir = userDir(req);
+  let free = 0, total = 0;
+  try { const st = fs.statfsSync(dir); free = st.bavail * st.bsize; total = st.blocks * st.bsize; } catch { /* sistema sin statfs */ }
+  res.json({ free, total, dir });
+});
+
 app.delete('/api/jobs/:id', (req, res) => {
   const j = jobs.get(req.params.id);
   if (!j || j.owner !== ownerOf(req)) return res.status(404).json({ error: 'No existe esa descarga.' });
@@ -1491,18 +1536,17 @@ function signedDir(req, n) {
 }
 function safeName(req, name) {
   const n = path.basename(String(name || ''));
-  const dir = signedDir(req, n) || userDir(req);
-  // en Android, las portadas y las letras están en la carpeta de fichas
-  for (const d of META && /\.(jpg|lrc)$/i.test(n) ? [dir, META] : [dir]) {
+  const dir = signedDir(req, n) || userDir(req), pv = pvDir(req);
+  // en Android, las portadas y las letras están en la carpeta de fichas; con la carpeta privada abierta, también allí
+  for (const d of [dir, ...(pv ? [pv] : []), ...(META && /\.(jpg|lrc)$/i.test(n) ? [META] : [])]) {
     const full = path.join(d, n);
     if (n && full.startsWith(d + path.sep) && fs.existsSync(full) && fs.statSync(full).isFile()) return { n, full };
   }
   return null;
 }
 
-app.get('/api/files', (req, res) => {
-  const dir = userDir(req);
-  const files = fs.readdirSync(dir).filter(f => !/\.(part|ytdl|temp)$/i.test(f) && !f.includes('.part-') && fs.statSync(path.join(dir, f)).isFile()).map(f => {
+function listFiles(dir) {
+  return fs.readdirSync(dir).filter(f => !/\.(part|ytdl|temp)$/i.test(f) && !f.includes('.part-') && fs.statSync(path.join(dir, f)).isFile()).map(f => {
     const st = fs.statSync(path.join(dir, f));
     const ext = path.extname(f).slice(1).toLowerCase();
     return { name: f, ext, size: st.size, mtime: st.mtimeMs, kind: AUDIO_EXT.includes(ext) ? 'audio' : VIDEO_EXT.includes(ext) ? 'video' : 'other' };
@@ -1512,8 +1556,151 @@ app.get('/api/files', (req, res) => {
     return { ...f, title: m.title, artist: m.artist || '', album: m.album || '', duration: m.duration || 0, url: m.url || '', thumbnail: m.thumbnail || '',
       cover: m.cover && fs.existsSync(META ? sidecar(full, '.jpg') : path.join(dir, m.cover)) ? m.cover : '', lyrics: fs.existsSync(sidecar(full, '.lrc')) };
   });
+}
+app.get('/api/files', (req, res) => {
   const me = ownerOf(req);
-  res.json(files.map(f => ({ ...f, dl: dlLink(me, f.name) })));
+  if (req.query.pv) {   // la carpeta privada, con el PIN ya puesto
+    const pv = pvDir(req);
+    if (!pv) return res.status(401).json({ error: 'La carpeta privada está cerrada. Vuelve a poner tu PIN.' });
+    return res.json(listFiles(pv).map(x => ({ ...x, private: true, dl: '/files/' + encodeURIComponent(x.name) + '?dl=1&pv=' + encodeURIComponent(String(req.query.pv)) })));
+  }
+  res.json(listFiles(userDir(req)).map(x => ({ ...x, dl: dlLink(me, x.name) })));
+});
+
+// ---------- renombrar, convertir a MP3 y carpeta privada ----------
+// La portada y la letra se comparten si está el mismo tema en otro formato (p. ej. el MP3 y el M4A): entonces se copian.
+const MEDIA_RE = /\.(mp3|m4a|opus|wav|ogg|aac|flac|mp4|webm|mkv|mov)$/i;
+const hasTwin = full => { const base = full.replace(/\.[^.\\/]+$/, ''), d = path.dirname(full); return fs.readdirSync(d).some(n => path.join(d, n) !== full && path.join(d, n).replace(/\.[^.\\/]+$/, '') === base && MEDIA_RE.test(n)); };
+function moveMedia(from, to) {
+  const twin = hasTwin(from);
+  fs.renameSync(from, to);
+  for (const ext of ['.json', '.jpg', '.lrc']) {
+    const a = sidecar(from, ext), b = sidecar(to, ext);
+    if (a === b || !fs.existsSync(a) || fs.existsSync(b)) continue;
+    try { if (twin && ext !== '.json') fs.copyFileSync(a, b); else fs.renameSync(a, b); } catch { /* se queda */ }
+  }
+  try {   // la ficha dice cómo se llama la portada
+    const mj = sidecar(to, '.json'), m = JSON.parse(fs.readFileSync(mj, 'utf8'));
+    if (m.cover) { m.cover = path.basename(sidecar(to, '.jpg')); fs.writeFileSync(mj, JSON.stringify(m)); }
+  } catch { /* sin ficha */ }
+}
+app.post('/api/files/:name/rename', (req, res) => {
+  const f = safeName(req, req.params.name);
+  if (!f) return res.status(404).json({ error: 'Archivo no encontrado.' });
+  const base = String((req.body || {}).name || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 150);
+  if (!base) return res.status(400).json({ error: 'Escribe un nombre.' });
+  const dest = path.join(path.dirname(f.full), base + path.extname(f.full));
+  if (dest !== f.full) {
+    if (fs.existsSync(dest)) return res.status(409).json({ error: 'Ya hay un archivo con ese nombre.' });
+    try { moveMedia(f.full, dest); } catch (e) { return res.status(500).json({ error: 'No se pudo renombrar: ' + e.message }); }
+  }
+  try { const mj = sidecar(dest, '.json'), m = fs.existsSync(mj) ? JSON.parse(fs.readFileSync(mj, 'utf8')) : {}; m.title = base; fs.writeFileSync(mj, JSON.stringify(m)); } catch { /* sin disco */ }
+  res.json({ ok: true, name: path.basename(dest) });
+});
+// Video → MP3 (192 kbps, con la portada y los datos): aparece en Descargas con su avance.
+app.post('/api/files/:name/mp3', (req, res) => {
+  const f = safeName(req, req.params.name);
+  if (!f) return res.status(404).json({ error: 'Archivo no encontrado.' });
+  if (!VIDEO_EXT.includes(path.extname(f.full).slice(1).toLowerCase())) return res.status(400).json({ error: 'Solo se pueden convertir videos.' });
+  const dest = f.full.replace(/\.[^.\\/]+$/, '') + '.mp3', tmp = f.full.replace(/\.[^.\\/]+$/, '') + '.part-mp3';
+  if (fs.existsSync(dest)) return res.status(409).json({ error: 'Ya tienes este audio en MP3.' });
+  const m = readMeta(f.full), jpg = sidecar(f.full, '.jpg'), cover = fs.existsSync(jpg);
+  const job = { id: crypto.randomUUID(), url: m.url || '', kind: 'audio', format: 'mp3', quality: 192, title: m.title || path.basename(dest, '.mp3'), thumbnail: m.thumbnail || '',
+    status: 'converting', percent: 0, speed: '', eta: '', file: null, error: null, created: Date.now(), proc: null, owner: ownerOf(req), dir: path.dirname(f.full), meta: null, convert: true };
+  jobs.set(job.id, job);
+  const args = ['-hide_banner', '-nostdin', '-y', '-i', f.full, ...(cover ? ['-i', jpg] : []), '-map', '0:a:0',
+    ...(cover ? ['-map', '1:0', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic', '-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)'] : []),
+    '-map_metadata', '0', '-c:a', 'libmp3lame', '-b:a', '192k', '-id3v2_version', '3', '-f', 'mp3', tmp];
+  const ff = spawn(path.join(FFMPEG_DIR, 'ffmpeg' + EXE), args, { windowsHide: true, env: YT_ANDROID ? { ...process.env, ...YT_ANDROID.env } : process.env });
+  job.proc = ff;
+  let dur = m.duration || 0, tail = '';
+  ff.stderr.on('data', b => {
+    const t = String(b); tail = (tail + t).slice(-800);
+    const d = /Duration: (\d+):(\d+):(\d+\.?\d*)/.exec(t); if (d && !dur) dur = +d[1] * 3600 + +d[2] * 60 + +d[3];
+    const x = /time=(\d+):(\d+):(\d+\.?\d*)/.exec(t); if (x && dur) job.percent = Math.min(99, (+x[1] * 3600 + +x[2] * 60 + +x[3]) / dur * 100);
+  });
+  ff.on('error', e => { job.status = 'error'; job.error = 'No se pudo convertir: ' + e.message; job.proc = null; });
+  ff.on('close', code => {
+    job.proc = null;
+    if (job.status === 'canceled' || code !== 0) {
+      try { fs.unlinkSync(tmp); } catch { /* no había */ }
+      if (job.status !== 'canceled') { job.status = 'error'; job.error = 'No se pudo convertir a MP3.'; console.warn('ffmpeg (a MP3):', tail.trim().split('\n').pop()); }
+      return;
+    }
+    try {
+      fs.renameSync(tmp, dest);
+      fs.writeFileSync(sidecar(dest, '.json'), JSON.stringify({ ...m, cover: cover ? path.basename(jpg) : '' }));
+      Object.assign(job, { status: 'done', percent: 100, file: path.basename(dest) });
+    } catch (e) { job.status = 'error'; job.error = 'No se pudo guardar el MP3: ' + e.message; }
+  });
+  res.status(201).json(publicJob(job));
+});
+
+// Carpeta privada: los archivos que muevas allí no salen en la biblioteca ni en la galería del teléfono (lleva
+// .nomedia) y para verlos hace falta tu PIN. El PIN se guarda cifrado (scrypt) por perfil; al ponerlo bien se da una
+// llave que vale 30 minutos.
+const PRIV_FILE = path.join(DATA, 'private.json');
+let privPins = {};
+try { privPins = JSON.parse(fs.readFileSync(PRIV_FILE, 'utf8')); } catch { /* ninguno */ }
+const savePriv = () => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(PRIV_FILE, JSON.stringify(privPins)); } catch { /* sin disco */ } };
+const pvTokens = new Map(), pvFails = new Map();
+const pinHash = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+const pinOk = (owner, pin) => { const p = privPins[owner]; if (!p) return false; const a = Buffer.from(pinHash(pin, p.salt)), b = Buffer.from(p.hash); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+function privDir(dir) {
+  const d = path.join(dir, '.privado');
+  if (!fs.existsSync(d)) {
+    fs.mkdirSync(d, { recursive: true });
+    try { fs.writeFileSync(path.join(d, '.nomedia'), ''); } catch { /* sin disco */ }
+    if (process.platform === 'win32') { try { spawn('attrib', ['+h', d], { windowsHide: true }).on('error', () => {}); } catch { /* sin attrib */ } }
+  }
+  return d;
+}
+function pvDir(req) {
+  const t = String(req.query.pv || ''), v = t && pvTokens.get(t);
+  if (!v || v.exp < Date.now() || v.owner !== ownerOf(req)) return null;
+  return privDir(userDir(req));
+}
+app.get('/api/private', (req, res) => res.json({ hasPin: !!privPins[ownerOf(req)] }));
+app.post('/api/private/pin', (req, res) => {
+  const me = ownerOf(req), b = req.body || {}, pin = String(b.pin || '');
+  if (!/^\d{4,8}$/.test(pin)) return res.status(400).json({ error: 'El PIN debe tener de 4 a 8 números.' });
+  if (privPins[me] && !pinOk(me, b.old)) return res.status(403).json({ error: 'El PIN actual no es correcto.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  privPins[me] = { salt, hash: pinHash(pin, salt) }; savePriv();
+  res.json({ ok: true });
+});
+app.post('/api/private/unlock', (req, res) => {
+  const me = ownerOf(req), f = pvFails.get(me) || { n: 0, until: 0 };
+  if (f.until > Date.now()) return res.status(429).json({ error: 'Demasiados intentos. Espera un minuto.' });
+  if (!pinOk(me, (req.body || {}).pin)) {
+    f.n++; if (f.n >= 5) { f.n = 0; f.until = Date.now() + 60000; } pvFails.set(me, f);
+    return res.status(403).json({ error: 'PIN incorrecto.' });
+  }
+  pvFails.delete(me);
+  const token = crypto.randomBytes(18).toString('base64url');
+  pvTokens.set(token, { owner: me, exp: Date.now() + 30 * 60000 });
+  for (const [k, v] of pvTokens) if (v.exp < Date.now()) pvTokens.delete(k);
+  res.json({ token });
+});
+app.post('/api/files/:name/private', (req, res) => {
+  const me = ownerOf(req), hide = !!(req.body || {}).hide, n = path.basename(String(req.params.name || ''));
+  const dir = userDir(req);
+  if (hide) {
+    if (!privPins[me]) return res.status(409).json({ error: 'Primero crea el PIN de tu carpeta privada.' });
+    const from = path.join(dir, n);
+    if (!n || !from.startsWith(dir + path.sep) || !fs.existsSync(from)) return res.status(404).json({ error: 'Archivo no encontrado.' });
+    const to = path.join(privDir(dir), n);
+    if (fs.existsSync(to)) return res.status(409).json({ error: 'Ya hay un archivo con ese nombre en la carpeta privada.' });
+    try { moveMedia(from, to); } catch (e) { return res.status(500).json({ error: 'No se pudo mover: ' + e.message }); }
+    return res.json({ ok: true });
+  }
+  const pv = pvDir(req);
+  if (!pv) return res.status(401).json({ error: 'La carpeta privada está cerrada. Vuelve a poner tu PIN.' });
+  const from = path.join(pv, n), to = path.join(dir, n);
+  if (!n || !from.startsWith(pv + path.sep) || !fs.existsSync(from)) return res.status(404).json({ error: 'Archivo no encontrado.' });
+  if (fs.existsSync(to)) return res.status(409).json({ error: 'Ya hay un archivo con ese nombre en la biblioteca.' });
+  try { moveMedia(from, to); } catch (e) { return res.status(500).json({ error: 'No se pudo mover: ' + e.message }); }
+  res.json({ ok: true });
 });
 
 app.get('/files/:name', (req, res) => {

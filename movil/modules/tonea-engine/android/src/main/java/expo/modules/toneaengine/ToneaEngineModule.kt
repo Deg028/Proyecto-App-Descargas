@@ -207,7 +207,8 @@ class ToneaEngineModule : Module() {
     scanner.scheduleWithFixedDelay({
       try {
         val now = HashMap<String, Long>()
-        dir.walkTopDown().maxDepth(2).filter { it.isFile && media.containsMatchIn(it.name) }.forEach { now[it.absolutePath] = it.lastModified() }
+        // las carpetas ocultas (la carpeta privada «.privado») no se avisan a la galería
+        dir.walkTopDown().onEnter { it == dir || !it.name.startsWith(".") }.maxDepth(2).filter { it.isFile && media.containsMatchIn(it.name) }.forEach { now[it.absolutePath] = it.lastModified() }
         val changed = if (first) emptyList() else now.filter { known[it.key] != it.value }.keys + known.keys.filter { it !in now }
         first = false
         known.clear(); known.putAll(now)
