@@ -1441,3 +1441,15 @@ body.selecting .pbar { display: none; }
 .np.mv-direct .np-vid #npDirect { display: block; }
 .np.mv-direct .np-vid iframe { display: none; }
 .np.mv-wait .np-vid #npDirect { opacity: 0; }
+
+/* ---- letra: las herramientas van en un menú ⋮ arriba a la derecha, sin ocupar sitio sobre la letra ---- */
+.lrc-tools { position: sticky; top: 0; z-index: 2; height: 0; margin-bottom: -16px; display: block; overflow: visible; }
+.lrc-more { position: absolute; top: 0; right: 0; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: var(--text); background: color-mix(in srgb, var(--surface) 72%, transparent); backdrop-filter: blur(8px); opacity: .7; transition: opacity .15s; }
+.lrc-more:hover, .lrc-more[aria-expanded="true"] { opacity: 1; }
+.lrc-more i, .lrc-more svg { width: 18px; height: 18px; }
+.lrc-menu { position: absolute; top: 42px; right: 0; min-width: 210px; border: 1px solid var(--border); display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; border-radius: 14px; background: var(--surface); box-shadow: 0 14px 36px rgba(0,0,0,.35); }
+.lrc-menu[hidden] { display: none; }
+.lrc-menu .chip-btn { width: 100%; justify-content: center; }
+.lrc-menu .lrc-off { justify-content: space-between; }
+.lrc-menu .lrc-off .chip-btn { width: 36px; }
+.lrc-menu-label { font-size: 12px; color: var(--muted); padding: 2px 4px 0; }

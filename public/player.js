@@ -176,13 +176,15 @@ window.player = (() => {
     // romaji debajo de cada línea en japonés (botón para mostrarlo u ocultarlo)
     const roman = (r && r.roman) || {}, hasRoman = Object.keys(roman).length > 0;
     const rom = text => (roman[text] ? `<span class="lr">${esc(roman[text])}</span>` : '');
-    // Herramientas: romaji, ajuste fino de la sincronización (solo con tiempos) y volver a buscar la letra.
-    const tools = `<div class="lrc-tools">${hasRoman ? `<button class="chip-btn ${S.roman ? 'on' : ''}" data-roman aria-pressed="${S.roman}">Romaji</button>` : ''}
-      ${r && r.synced ? `<span class="lrc-off" role="group" aria-label="Ajustar la sincronización de la letra">
+    // Herramientas (romaji, ajuste fino de la sincronización y volver a buscar la letra) guardadas en un menú ⋮
+    // arriba a la derecha, para que no tapen la letra mientras suena.
+    const tools = `<div class="lrc-tools"><button class="lrc-more" data-lmore aria-label="Opciones de la letra" aria-haspopup="true" aria-expanded="false">${ic('more')}</button>
+      <div class="lrc-menu" role="group" aria-label="Opciones de la letra" hidden>${hasRoman ? `<button class="chip-btn ${S.roman ? 'on' : ''}" data-roman aria-pressed="${S.roman}">Romaji</button>` : ''}
+      ${r && r.synced ? `<span class="lrc-menu-label">Sincronización</span><span class="lrc-off" role="group" aria-label="Ajustar la sincronización de la letra">
         <button class="chip-btn" data-loff="-0.5" aria-label="Letra medio segundo antes" title="La letra va tarde: adelantarla">−</button>
         <b id="lrcOff" title="Ajuste de la letra">${fmtOff(lyricOff)}</b>
         <button class="chip-btn" data-loff="0.5" aria-label="Letra medio segundo después" title="La letra va adelantada: retrasarla">+</button></span>` : ''}
-      <button class="chip-btn" data-lrefresh title="Buscar la letra otra vez en todas las fuentes">Buscar otra vez</button></div>`;
+      <button class="chip-btn" data-lrefresh title="Buscar la letra otra vez en todas las fuentes">Buscar otra vez</button></div></div>`;
     box.classList.toggle('no-roman', !S.roman);
     if (r && r.synced) {
       lyrics = parseLrc(r.synced);
@@ -190,9 +192,14 @@ window.player = (() => {
     } else if (r && r.plain) {
       box.innerHTML = tools + `<div class="lrc plain">${r.plain.split(/\r?\n/).map(l => `<p class="lp"><span class="lo">${esc(l) || '&nbsp;'}</span>${rom(l.trim())}</p>`).join('')}</div><p class="lrc-src muted small">Letra sin tiempos · ${esc(r.source)}. Pulsa «Buscar otra vez» para intentar encontrarla sincronizada.</p>`;
     } else box.innerHTML = tools + '<div class="empty"><p>No encontramos la letra de esta canción.</p></div>';
+    paintIcons(box.querySelector('.lrc-tools'));
     lastLine = -1;
     if (f.name && r && (r.synced || r.plain) && !f.lyrics) f.lyrics = true;
     if (lyrics) paintLyric(media.currentTime, true);
+  }
+  function lyricMenu(on) {
+    const m = $('#npLyrics .lrc-menu'), b = $('#npLyrics [data-lmore]'); if (!m || !b) return;
+    m.hidden = !on; b.setAttribute('aria-expanded', on);
   }
   // Cambia el ajuste fino y lo guarda (un momento después del último toque).
   function nudgeLyrics(d) {
@@ -308,7 +315,11 @@ window.player = (() => {
   for (const id of ['#pbSeek', '#npSeek']) $(id).addEventListener('input', e => { if (media.duration) media.currentTime = e.target.value / 1000 * media.duration; });
 
   document.addEventListener('click', e => {
-    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep], [data-roman], [data-loff], [data-lrefresh]'); if (!b) return;
+    // el menú ⋮ de la letra se cierra al tocar fuera de él
+    const lm = $('#npLyrics .lrc-menu');
+    if (lm && !lm.hidden && !e.target.closest('.lrc-tools')) lyricMenu(false);
+    const b = e.target.closest('[data-pc], [data-npt], [data-qplay], [data-qdel], .lrc-line, [data-eq], [data-sleep], [data-roman], [data-loff], [data-lrefresh], [data-lmore]'); if (!b) return;
+    if (b.dataset.lmore !== undefined) return lyricMenu(!!(lm && lm.hidden));
     if (b.dataset.loff) return nudgeLyrics(+b.dataset.loff);
     if (b.dataset.lrefresh !== undefined) { const f = cur(); if (f) loadLyrics(f, true); return; }
     if (b.dataset.roman !== undefined) {
