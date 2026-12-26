@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonea · Descarga videos y música pegando un enlace</title>
+<meta name="description" content="Tonea descarga videos y música en video o MP3, con tus recomendados de YouTube, letras sincronizadas y YouTube Music. Para Windows y Android.">
+<meta name="theme-color" content="#16100D">
+<meta property="og:title" content="Tonea · Descarga videos y música pegando un enlace">
+<meta property="og:description" content="Video o MP3, letras sincronizadas, tus recomendados de YouTube y YouTube Music. Para Windows y Android.">
+<meta property="og:image" content="/media/pc-inicio.webp">
+<meta property="og:type" content="website">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+
+<header class="top" id="top">
+  <a class="brand" href="/" aria-label="Tonea, inicio"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tonea</a>
+  <nav class="nav" aria-label="Secciones">
+    <a href="#como-se-usa">Cómo se usa</a>
+    <a href="#funciones">Funciones</a>
+    <a href="#seguridad">Seguridad</a>
+    <a href="/privacidad">Privacidad</a>
+  </nav>
+  <a class="btn btn-sm" href="#descargar">Descargar</a>
+</header>
+
+<main id="contenido">
+  <!-- Portada: el gesto de Tonea es pegar un enlace; se puede probar aquí mismo -->
+  <section class="hero">
+    <h1>Pega un enlace.<br>Tonea lo descarga.</h1>
+    <div class="hero-copy">
+      <p class="lede">En video o en MP3, desde YouTube y cientos de sitios más. Con tus recomendados de YouTube, la letra de cada canción y tu YouTube Music, en Windows y en Android.</p>
+
+      <form class="try" id="try" autocomplete="off" aria-describedby="tryHint">
+        <label class="sr-only" for="tryUrl">Pega un enlace de video para probar</label>
+        <span class="try-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
+        <input id="tryUrl" type="url" inputmode="url" placeholder="https://youtu.be/…" spellcheck="false">
+        <button class="btn" type="submit">Probar</button>
+      </form>
+      <p class="try-hint" id="tryHint">¿Sin enlace a mano? <button type="button" class="linklike" id="tryExample">Usa uno de ejemplo</button>. Es una simulación: aquí no se descarga nada.</p>
+
+      <!-- Respuesta de la simulación: la misma hoja «Descargar» de la app -->
+      <div class="sheet-demo" id="sheetDemo" hidden aria-live="polite">
+        <div class="sd-head">
+          <img id="sdThumb" alt="" width="120" height="68">
+          <div><b id="sdTitle">Analizando…</b><small id="sdMeta"></small></div>
+        </div>
+        <div class="sd-kind" role="tablist" aria-label="Video o audio">
+          <button role="tab" aria-selected="true" data-kind="video" class="on">Video</button>
+          <button role="tab" aria-selected="false" data-kind="audio">Audio (MP3)</button>
+        </div>
+        <div class="sd-q" id="sdQ"></div>
+        <button class="btn btn-block" id="sdGo">Descargar</button>
+        <div class="sd-prog" id="sdProg" hidden><span><i id="sdBar"></i></span><small id="sdText"></small></div>
+      </div>
+    </div>
+
+    <div class="hero-art" aria-hidden="true">
+      <figure class="frame-pc"><img src="/media/pc-inicio.webp" alt="" width="1440" height="900" fetchpriority="high"></figure>
+      <figure class="frame-phone"><img src="/media/movil-letra.webp" alt="" width="514" height="1170"></figure>
+    </div>
+  </section>
+
+  <!-- Video con capítulos -->
+  <section class="block" id="como-se-usa" aria-labelledby="hUso">
+    <div class="block-head">
+      <h2 id="hUso">Así se usa</h2>
+      <p>Un minuto y veinte segundos: desde crear tu perfil hasta escuchar tus canciones con su letra. Toca un paso para ir directo.</p>
+    </div>
+    <div class="player">
+      <div class="player-video">
+        <video id="demo" controls playsinline preload="metadata" poster="/media/tonea-demo-poster.jpg" width="1280" height="720">
+          <source src="/media/tonea-demo.mp4" type="video/mp4">
+          <track kind="captions" src="/media/tonea-demo.es.vtt" srclang="es" label="Español">
+          Tu navegador no puede reproducir este video.
+        </video>
+        <p class="player-caption" id="demoCaption" aria-live="polite"></p>
+      </div>
+      <ol class="chapters" id="chapters" aria-label="Pasos del video"></ol>
+    </div>
+  </section>
+
+  <!-- Funciones, con capturas reales de la app -->
+  <section class="block" id="funciones" aria-labelledby="hFun">
+    <div class="block-head">
+      <h2 id="hFun">Lo que hace Tonea</h2>
+    </div>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Tu inicio, con tus suscripciones</h3>
+        <p>Vincula tu perfil con Google y el inicio se llena con lo nuevo de los canales que sigues y de los artistas de tu biblioteca, además de los Shorts. Sin cuenta también funciona: verás las tendencias.</p>
+        <ul class="ticks"><li>El inicio de sesión ocurre en la página de Google</li><li>Permiso de YouTube de solo lectura</li><li>Varios perfiles, cada uno con su biblioteca</li></ul>
+      </div>
+      <figure class="shot"><img src="/media/pc-inicio.webp" alt="Inicio de Tonea con las tendencias de los artistas que sigues" width="1440" height="900" loading="lazy"></figure>
+    </article>
+
+    <article class="feature flip">
+      <div class="feature-text">
+        <h3>Video o MP3, como prefieras</h3>
+        <p>Mira cualquier video dentro de Tonea y descárgalo con un toque: en video, de 360p a 4K, o solo el audio en MP3, M4A u OPUS. Las descargas siguen en segundo plano y puedes pausarlas.</p>
+        <ul class="ticks"><li>Listas de reproducción completas</li><li>Subtítulos dentro del video</li><li>Quita los patrocinios de los videos</li></ul>
+      </div>
+      <figure class="shot"><img src="/media/pc-video.webp" alt="Página de un video con el botón Descargar" width="1440" height="900" loading="lazy"></figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-text">
+        <h3>Cada canción, con su letra</h3>
+        <p>La letra avanza línea a línea mientras suena la canción, con romaji para las canciones en japonés. Si la canción tiene videoclip oficial, lo ves en la propia carátula sin salir del reproductor.</p>
+        <ul class="ticks"><li>Ecualizador y velocidad</li><li>Temporizador para dormir</li><li>Controles en la bandeja de Windows</li></ul>
+      </div>
+      <figure class="shot"><img src="/media/pc-letra.webp" alt="Reproductor de música con la letra sincronizada" width="1440" height="900" loading="lazy"></figure>
+    </article>
+
+    <article class="feature flip">
+      <div class="feature-text">
+        <h3>Tu YouTube Music</h3>
+        <p>Inicia sesión en YouTube Music una vez y en Música aparecen tus mixes, tus selecciones y tu biblioteca: las canciones que te gustan y tus listas, listas para descargar.</p>
+        <ul class="ticks"><li>La sesión se guarda cifrada en tu equipo</li><li>Ciérrala cuando quieras desde tu cuenta</li></ul>
+      </div>
+      <figure class="shot"><img src="/media/pc-musica.webp" alt="Sección Música con el botón para iniciar sesión en YouTube Music" width="1440" height="810" loading="lazy"></figure>
+    </article>
+
+    <article class="phones" aria-labelledby="hMovil">
+      <div class="feature-text">
+        <h3 id="hMovil">También en tu teléfono</h3>
+        <p>La app de Android lleva Tonea completa dentro: descarga sin depender del PC, con controles en la pantalla de bloqueo, ventana flotante sobre otras apps, descargas solo con Wi‑Fi y guardado de estados de WhatsApp.</p>
+      </div>
+      <div class="phone-row">
+        <figure><img src="/media/movil-inicio.webp" alt="Inicio de Tonea en Android" width="514" height="1170" loading="lazy"></figure>
+        <figure><img src="/media/movil-video.webp" alt="Página de un video en Android" width="514" height="1170" loading="lazy"></figure>
+        <figure><img src="/media/movil-letra.webp" alt="Letra sincronizada en Android" width="514" height="1170" loading="lazy"></figure>
+        <figure><img src="/media/movil-musica.webp" alt="YouTube Music en Android" width="514" height="1170" loading="lazy"></figure>
+      </div>
+    </article>
+  </section>
+
+  <!-- Seguridad de las cuentas -->
+  <section class="block security" id="seguridad" aria-labelledby="hSeg">
+    <div class="block-head">
+      <h2 id="hSeg">Tu cuenta sigue siendo tuya</h2>
+      <p>Tonea funciona en tu equipo. No hay servidores de Tonea que reciban tus datos, y tu contraseña de Google nunca pasa por Tonea.</p>
+    </div>
+    <dl class="facts">
+      <div><dt>Tu contraseña se escribe en Google</dt><dd>Para vincular tu perfil abres google.com/device en tu navegador y escribes un código. Tonea solo recibe un permiso que puedes retirar cuando quieras.</dd></div>
+      <div><dt>Permisos mínimos</dt><dd>Tu nombre, tu foto, tu correo y tus suscripciones de YouTube en modo solo lectura. Tonea no puede publicar, borrar ni cambiar nada en tu cuenta.</dd></div>
+      <div><dt>Todo cifrado en tu equipo</dt><dd>Los permisos de Google y la sesión de YouTube Music se guardan cifrados con AES‑256 y una clave que no sale de tu equipo.</dd></div>
+      <div><dt>PIN por perfil</dt><dd>Cada perfil puede tener un PIN. Tras varios intentos fallidos se bloquea un tiempo, y cada bloqueo dura el doble que el anterior.</dd></div>
+      <div><dt>Sin anuncios ni rastreo</dt><dd>Tonea no muestra publicidad, no tiene analíticas y no vende ni comparte tus datos con nadie.</dd></div>
+      <div><dt>Tú decides el acceso remoto</dt><dd>Usar Tonea desde el teléfono o fuera de casa está apagado hasta que tú lo enciendes en el PC, y siempre pide la clave de acceso.</dd></div>
+    </dl>
+  </section>
+
+  <!-- Descargas -->
+  <section class="block downloads" id="descargar" aria-labelledby="hDes">
+    <div class="block-head">
+      <h2 id="hDes">Descarga Tonea</h2>
+      <p>Gratis. Versión <span data-ver></span>.</p>
+    </div>
+    <div class="dl-grid">
+      <article class="dl-card" id="dlPc">
+        <header><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10 4.5v7H3zM11 4.4 21 3v8.5H11zM3 12.5h7v7l-7-1zM11 12.5h10V21l-10-1.4z"/></svg><h3>Windows</h3></header>
+        <p class="req">Windows 10 u 11 de 64 bits · <span data-size="pc"></span></p>
+        <a class="btn btn-block" data-dl="pc" href="#">Descargar para Windows</a>
+        <ol class="steps">
+          <li>Abre <b data-file="pc"></b>.</li>
+          <li>Si Windows muestra «Windows protegió su PC», pulsa <b>Más información</b> y luego <b>Ejecutar de todas formas</b>. Aparece porque el instalador aún no tiene firma digital.</li>
+          <li>Elige la carpeta y termina. Tonea queda en el menú Inicio y en el escritorio.</li>
+        </ol>
+        <details class="hash"><summary>Comprobar el archivo (SHA‑256)</summary><code data-sha="pc"></code><button type="button" class="linklike" data-copy="pc">Copiar</button></details>
+      </article>
+      <article class="dl-card" id="dlAndroid">
+        <header><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M7.2 8.6h9.6c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1h-.8v2.3a1.2 1.2 0 0 1-2.4 0v-2.3h-3.2v2.3a1.2 1.2 0 0 1-2.4 0v-2.3h-.8c-.6 0-1-.4-1-1V9.6c0-.6.4-1 1-1zM4.6 8.8a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-2.4 0V10a1.2 1.2 0 0 1 1.2-1.2zm14.8 0a1.2 1.2 0 0 1 1.2 1.2v4.8a1.2 1.2 0 0 1-2.4 0V10a1.2 1.2 0 0 1 1.2-1.2zM8.3 3.2l1 1.6A6 6 0 0 1 12 4.3c1 0 1.9.2 2.7.5l1-1.6a.3.3 0 0 1 .5.3l-.9 1.6A5.2 5.2 0 0 1 17.8 8H6.2a5.2 5.2 0 0 1 2.5-2.9l-.9-1.6a.3.3 0 0 1 .5-.3zM9.6 6a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2zm4.8 0a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2z"/></svg><h3>Android</h3></header>
+        <p class="req">Android 7 o más reciente · <span data-size="android"></span></p>
+        <a class="btn btn-block" data-dl="android" href="#">Descargar para Android</a>
+        <ol class="steps">
+          <li>Abre <b data-file="android"></b> desde las descargas del teléfono.</li>
+          <li>Si el teléfono lo pide, permite <b>instalar apps de esta fuente</b> para tu navegador. Puedes volver a quitarlo después.</li>
+          <li>Pulsa <b>Instalar</b>. La primera vez, Tonea pide acceso a tus archivos: lo usa para guardar tus descargas en Música y Videos y para leer los estados de WhatsApp que quieras guardar.</li>
+        </ol>
+        <details class="hash"><summary>Comprobar el archivo (SHA‑256)</summary><code data-sha="android"></code><button type="button" class="linklike" data-copy="android">Copiar</button></details>
+      </article>
+    </div>
+  </section>
+
+  <!-- Preguntas -->
+  <section class="block faq" aria-labelledby="hFaq">
+    <div class="block-head"><h2 id="hFaq">Preguntas</h2></div>
+    <details><summary>¿Necesito una cuenta para usar Tonea?</summary><p>No. Puedes buscar, ver y descargar como invitado. La cuenta de Google solo hace falta para ver tus recomendados de YouTube, y la de YouTube Music para tu biblioteca de música.</p></details>
+    <details><summary>¿Tonea puede ver mi contraseña?</summary><p>No. Para vincular Google escribes un código en google.com/device, en tu propio navegador. Para YouTube Music se abre la página oficial de Google en una ventana aparte; Tonea solo guarda, cifrada, la sesión que Google le entrega, y la borra al cerrar sesión.</p></details>
+    <details><summary>¿Cómo quito el acceso de Tonea a mi cuenta?</summary><p>Desde tu perfil en Tonea, pulsa <b>Desvincular</b>. También puedes retirarlo en cualquier momento en <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</p></details>
+    <details><summary>¿Dónde se guardan mis descargas?</summary><p>En Windows, en la carpeta Descargas\Tonea (puedes cambiarla en Ajustes). En Android, en tus carpetas de música y videos, para que aparezcan en tu galería y tu reproductor.</p></details>
+    <details><summary>¿Puedo descargar cualquier cosa?</summary><p>Descarga solo contenido que te pertenezca, que tenga una licencia que lo permita o para uso personal donde la ley lo autorice. Respeta los derechos de autor y las condiciones de cada sitio.</p></details>
+    <details><summary>¿Se actualiza sola?</summary><p>El motor de descargas se actualiza solo cada día. Las versiones nuevas de la app se publican en esta página.</p></details>
+  </section>
+</main>
+
+<footer class="foot">
+  <a class="brand" href="/"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tonea</a>
+  <nav aria-label="Legal"><a href="/privacidad">Política de privacidad</a><a href="/terminos">Términos de uso</a></nav>
+  <p>Tonea no está afiliada a YouTube ni a Google. YouTube y YouTube Music son marcas de Google LLC.</p>
+</footer>
+
+<script src="/js/site.js" defer></script>
+</body>
+</html>

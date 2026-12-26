@@ -1742,7 +1742,7 @@ async function loadPhone() {
   if (r.exposed) {
     html += (n ? '<h4 class="ph-sub">' + ic('home') + 'En la misma Wi-Fi</h4>' : '') + '<p class="muted small">En la app Tonea del teléfono ve a <b>Ajustes → Conectar con Tonea del PC</b> y escanea el código. Si hay varios, el primero suele ser tu Wi-Fi.</p>' + r.links.map(l => qr(l, l.name)).join('');
   }
-  if (!r.exposed && !n) html += '<p class="muted small">En la misma Wi-Fi: abre Tonea con <code>Iniciar Tonea telefono.cmd</code>. Fuera de casa (HTTPS, también para instalarla como app): <code>Iniciar Tonea internet.cmd</code>.</p>';
+  if (!r.exposed && !n) html += '<p class="muted small">Actívalo en <b>Ajustes → Este PC</b>: «Usar Tonea desde el teléfono» (en la misma Wi-Fi) o «Usar Tonea fuera de casa» (por internet, con HTTPS). Se aplica al reiniciar Tonea.</p><button class="btn outline" data-open-settings>' + ic('gear') + 'Abrir Ajustes</button>';
   el.innerHTML = html + '<div id="secBody" class="sec"></div>';
   paintIcons(el);
   if (n && !n.url && n.status !== 'off') { clearTimeout(phoneTimer); phoneTimer = setTimeout(() => { if (!$('#sheetAccount').hidden) loadPhone(); }, 2500); }
@@ -2832,3 +2832,6 @@ async function openStatuses() {
   if (m) { inp.value = m[0]; $('#btnClear').hidden = false; openWatch({ url: m[0] }, 'home'); }
   else if (all) { inp.value = all; $('#btnClear').hidden = false; search(all); }
 })();
+
+// «Abrir Ajustes» desde la cuenta (usar Tonea desde el teléfono o fuera de casa)
+$('#phoneBody').addEventListener('click', e => { if (e.target.closest('[data-open-settings]')) openSheet('settings', true); });

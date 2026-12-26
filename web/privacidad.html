@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de privacidad · Tonea</title>
+<meta name="description" content="Qué datos usa Tonea, dónde se guardan y cómo borrarlos.">
+<meta name="theme-color" content="#16100D">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="top" id="top">
+  <a class="brand" href="/" aria-label="Tonea, inicio"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tonea</a>
+  <nav class="nav" aria-label="Secciones"><a href="/#como-se-usa">Cómo se usa</a><a href="/#funciones">Funciones</a><a href="/#seguridad">Seguridad</a><a href="/privacidad" aria-current="page">Privacidad</a></nav>
+  <a class="btn btn-sm" href="/#descargar">Descargar</a>
+</header>
+
+<main class="legal" id="contenido">
+  <h1>Política de privacidad</h1>
+  <p class="updated">Última actualización: 26 de diciembre de 2026</p>
+
+  <div class="note"><p><b>En resumen:</b> Tonea funciona en tu equipo. No hay servidores de Tonea que reciban tus datos. Tu contraseña de Google nunca pasa por Tonea. Lo que Tonea guarda (tu perfil, tus descargas y, si las conectas, tus cuentas) se queda en tu PC o tu teléfono, cifrado cuando es sensible, y lo borras cuando quieras.</p></div>
+
+  <h2>Qué es Tonea</h2>
+  <p>Tonea es una aplicación para Windows y Android que permite buscar, ver y descargar videos y música, ver tus recomendados de YouTube, escuchar tus canciones con su letra y conectar tu cuenta de YouTube Music. Toda la aplicación se ejecuta en tu dispositivo.</p>
+
+  <h2>Datos que Tonea guarda en tu dispositivo</h2>
+  <table>
+    <thead><tr><th>Dato</th><th>Para qué</th><th>Cómo se guarda</th></tr></thead>
+    <tbody>
+      <tr><td>Perfiles: nombre, color y foto</td><td>Separar la biblioteca de cada persona</td><td>En tu dispositivo</td></tr>
+      <tr><td>PIN del perfil (si lo pones)</td><td>Que nadie más abra tu perfil</td><td>Nunca se guarda el PIN: solo una huella scrypt con sal, que no permite recuperarlo</td></tr>
+      <tr><td>Permiso de Google (si vinculas tu perfil)</td><td>Mostrar tu nombre, tu foto y tus recomendados de YouTube</td><td>Cifrado con AES‑256‑GCM y una clave que no sale de tu dispositivo</td></tr>
+      <tr><td>Sesión de YouTube Music (si la conectas)</td><td>Mostrar tus mixes, tus canciones que te gustan y tus listas</td><td>Cifrada con AES‑256‑GCM, igual que el permiso de Google</td></tr>
+      <tr><td>Historial, lo último que escuchaste y ajustes</td><td>Seguir viendo y recordar tus preferencias</td><td>En tu dispositivo</td></tr>
+      <tr><td>Archivos descargados</td><td>Que los tengas sin conexión</td><td>En la carpeta que elijas (en Windows, Descargas\Tonea; en Android, Música y Videos)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Tu cuenta de Google</h2>
+  <h3>Cómo se vincula</h3>
+  <p>Para vincular tu perfil, Tonea te muestra un código y tú lo escribes en <b>google.com/device</b>, en la página oficial de Google, desde tu propio navegador. Tonea no ve ni guarda tu contraseña: Google solo le entrega un permiso limitado que puedes retirar cuando quieras.</p>
+  <h3>Qué permisos pide</h3>
+  <ul>
+    <li><b>Tu nombre, tu foto de perfil y tu correo</b> (openid, profile, email): para mostrar tu perfil en Tonea.</li>
+    <li><b>Ver tu cuenta de YouTube en modo solo lectura</b> (youtube.readonly): para leer tus suscripciones y armar «Tendencias para ti». Tonea no puede publicar, comentar, suscribirse ni borrar nada.</li>
+  </ul>
+  <h3>Uso limitado</h3>
+  <p>El uso que hace Tonea de la información recibida de las API de Google cumple la <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Política de datos de usuario de los servicios de API de Google</a>, incluidos los requisitos de uso limitado. En concreto: esos datos solo se usan para las funciones descritas aquí, no se transfieren a nadie, no se usan para publicidad, no se venden y no se usan para entrenar modelos de inteligencia artificial. Ninguna persona los lee.</p>
+  <h3>Servicios de YouTube</h3>
+  <p>Tonea usa los servicios de API de YouTube. Al usar esas funciones aceptas los <a href="https://www.youtube.com/t/terms" rel="noopener">Términos del servicio de YouTube</a>, y Google trata tus datos según la <a href="https://policies.google.com/privacy" rel="noopener">Política de privacidad de Google</a>.</p>
+  <h3>Cómo retirar el acceso</h3>
+  <p>Pulsa <b>Desvincular</b> en tu perfil de Tonea: se borra el permiso guardado. También puedes retirarlo en cualquier momento en <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</p>
+
+  <h2>YouTube Music</h2>
+  <p>Si conectas YouTube Music, se abre la página oficial de inicio de sesión de Google en una ventana aparte, con su propio almacenamiento. Tonea no lee lo que escribes en ella. Al terminar, Tonea guarda cifrada la sesión que Google crea para music.youtube.com y la usa solo para mostrarte tu música. Al pulsar <b>Cerrar sesión</b> en tu perfil, la sesión se borra de Tonea y de esa ventana.</p>
+
+  <h2>Servicios externos con los que se conecta tu dispositivo</h2>
+  <p>Para funcionar, Tonea se conecta directamente desde tu dispositivo a estos servicios. Cada uno tiene su propia política de privacidad.</p>
+  <ul>
+    <li><b>YouTube y Google:</b> búsquedas, videos, miniaturas, sugerencias de búsqueda, recomendaciones y, si las conectas, tu cuenta de Google y YouTube Music.</li>
+    <li><b>Los sitios de los que descargas</b> (por ejemplo YouTube o Vimeo), a través del motor de descargas yt-dlp.</li>
+    <li><b>Servicios de letras y carátulas:</b> LRCLIB, NetEase Cloud Music y Apple (iTunes), con el título y el artista de la canción.</li>
+    <li><b>GitHub:</b> para actualizar el motor de descargas.</li>
+    <li><b>Cloudflare:</b> solo si activas «Usar Tonea fuera de casa», para crear el enlace seguro hacia tu PC.</li>
+  </ul>
+
+  <h2>Lo que Tonea no hace</h2>
+  <ul>
+    <li>No muestra publicidad ni usa rastreadores o analíticas.</li>
+    <li>No envía tus datos a servidores de Tonea: no existen.</li>
+    <li>No vende, alquila ni comparte tus datos.</li>
+    <li>No pide ni guarda tu contraseña de Google.</li>
+  </ul>
+
+  <h2>Seguridad</h2>
+  <ul>
+    <li>Los permisos y sesiones de tus cuentas se guardan cifrados con AES‑256‑GCM; la clave vive en una carpeta de tu usuario de Windows o en el almacenamiento privado de la app en Android.</li>
+    <li>El PIN de cada perfil se guarda como huella scrypt. Tras varios intentos fallidos el perfil se bloquea, y cada bloqueo dura el doble que el anterior.</li>
+    <li>Usar Tonea desde otro dispositivo está apagado hasta que lo enciendes desde el propio PC, y siempre exige una clave de acceso. Fuera de casa, la conexión va cifrada con HTTPS.</li>
+    <li>Tonea lleva un registro de seguridad en tu dispositivo con los intentos fallidos y las sesiones abiertas desde otros dispositivos, que ves en tu cuenta.</li>
+  </ul>
+
+  <h2>Cuánto tiempo se guardan y cómo borrarlos</h2>
+  <ul>
+    <li><b>Borrar un perfil</b> elimina su nombre, su foto, su PIN y sus permisos guardados. Sus archivos descargados se quedan en el disco.</li>
+    <li><b>Desvincular Google</b> o <b>cerrar sesión en YouTube Music</b> borra ese permiso o esa sesión al momento.</li>
+    <li><b>En Windows</b>, desinstalar Tonea quita el programa. Tus datos quedan en %APPDATA%\Tonea y la clave de cifrado en %LOCALAPPDATA%\Tonea; bórralas para eliminarlo todo. Tus descargas quedan en su carpeta.</li>
+    <li><b>En Android</b>, desinstalar la app borra sus datos. Tus descargas quedan en Música y Videos.</li>
+  </ul>
+
+  <h2>Menores</h2>
+  <p>Tonea no está dirigida a menores de 13 años. Para vincular una cuenta de Google se aplican las condiciones de edad de Google.</p>
+
+  <h2>Este sitio web</h2>
+  <p>Este sitio no usa cookies, analíticas ni rastreadores. El servicio que lo aloja (Vercel) registra datos técnicos de cada visita, como la dirección IP, para servir las páginas y protegerlas de abusos, según su propia política de privacidad.</p>
+
+  <h2>Cambios en esta política</h2>
+  <p>Si esta política cambia, se publicará aquí con su nueva fecha.</p>
+
+  <h2>Contacto</h2>
+  <p>Para cualquier pregunta sobre privacidad, escribe en la <a href="https://github.com/Deg028/tonea-descargas/issues" rel="noopener">página de ayuda de Tonea en GitHub</a>.</p>
+</main>
+
+<footer class="foot">
+  <a class="brand" href="/"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tonea</a>
+  <nav aria-label="Legal"><a href="/privacidad" aria-current="page">Política de privacidad</a><a href="/terminos">Términos de uso</a></nav>
+  <p>Tonea no está afiliada a YouTube ni a Google. YouTube y YouTube Music son marcas de Google LLC.</p>
+</footer>
+<script src="/js/site.js" defer></script>
+</body>
+</html>
