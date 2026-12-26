@@ -18,6 +18,7 @@ const isHttp = u => /^https?:\/\//i.test(u);
 const TIMING = process.argv.includes('--timing');
 const mark = n => { if (TIMING) console.log('TIEMPO ' + n + ' ' + Math.round(process.uptime() * 1000) + ' ms'); };
 if (process.env.TONEA_USERDATA) app.setPath('userData', process.env.TONEA_USERDATA);
+if (process.platform === 'win32') app.setAppUserModelId('app.tonea.escritorio');   // su propio icono y nombre en la barra de tareas
 if (!app.requestSingleInstanceLock()) app.quit();
 
 // Todo lo que se abra dentro del navegador integrado se queda en la app (sin ventanas nuevas).
@@ -32,7 +33,7 @@ async function createWindow() {
   // La ventana sale primero (con el color de fondo de Tonea) y el servidor arranca mientras tanto.
 
   const win = new BrowserWindow({
-    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#16100D', autoHideMenuBar: true, title: 'Tonea',
+    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#16100D', autoHideMenuBar: true, title: 'Tonea', icon: path.join(__dirname, 'build', 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: !arg('shot') }
   });
   mark('ventana visible');
