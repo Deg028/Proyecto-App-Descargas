@@ -5,3 +5,4 @@ data/
 .env
 .expo/
 *.log
+build/env.produccion

@@ -52,10 +52,10 @@
   <h3>Servicios de YouTube</h3>
   <p>Tonea usa los servicios de API de YouTube. Al usar esas funciones aceptas los <a href="https://www.youtube.com/t/terms" rel="noopener">Términos del servicio de YouTube</a>, y Google trata tus datos según la <a href="https://policies.google.com/privacy" rel="noopener">Política de privacidad de Google</a>.</p>
   <h3>Cómo retirar el acceso</h3>
-  <p>Pulsa <b>Desvincular</b> en tu perfil de Tonea: se borra el permiso guardado. También puedes retirarlo en cualquier momento en <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</p>
+  <p>Pulsa <b>Desvincular</b> en tu perfil de Tonea: se borra el permiso guardado y Tonea pide a Google que lo retire. También puedes retirarlo en cualquier momento en <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</p>
 
   <h2>YouTube Music</h2>
-  <p>Si conectas YouTube Music, se abre la página oficial de inicio de sesión de Google en una ventana aparte, con su propio almacenamiento. Tonea no lee lo que escribes en ella. Al terminar, Tonea guarda cifrada la sesión que Google crea para music.youtube.com y la usa solo para mostrarte tu música. Al pulsar <b>Cerrar sesión</b> en tu perfil, la sesión se borra de Tonea y de esa ventana.</p>
+  <p>Si conectas YouTube Music, se abre la página oficial de inicio de sesión de Google en una ventana aparte, con su propio almacenamiento. Esa ventana solo abre páginas de Google y YouTube por HTTPS y muestra siempre la dirección de la página en su título. Tonea no lee lo que escribes en ella. Al terminar, Tonea guarda cifrada la sesión que Google crea para music.youtube.com y la usa solo para mostrarte tu música. Al pulsar <b>Cerrar sesión</b> en tu perfil, la sesión se borra de Tonea y de esa ventana.</p>
 
   <h2>Servicios externos con los que se conecta tu dispositivo</h2>
   <p>Para funcionar, Tonea se conecta directamente desde tu dispositivo a estos servicios. Cada uno tiene su propia política de privacidad.</p>
@@ -77,7 +77,7 @@
 
   <h2>Seguridad</h2>
   <ul>
-    <li>Los permisos y sesiones de tus cuentas se guardan cifrados con AES‑256‑GCM; la clave vive en una carpeta de tu usuario de Windows o en el almacenamiento privado de la app en Android.</li>
+    <li>Los permisos y sesiones de tus cuentas se guardan cifrados con AES‑256‑GCM. En Windows, la clave vive en una carpeta de tu usuario y está protegida con el cifrado del sistema (DPAPI): solo tu usuario, en ese equipo, puede usarla. En Android vive en el almacenamiento privado de la app.</li>
     <li>El PIN de cada perfil se guarda como huella scrypt. Tras varios intentos fallidos el perfil se bloquea, y cada bloqueo dura el doble que el anterior.</li>
     <li>Usar Tonea desde otro dispositivo está apagado hasta que lo enciendes desde el propio PC, y siempre exige una clave de acceso. Fuera de casa, la conexión va cifrada con HTTPS.</li>
     <li>Tonea lleva un registro de seguridad en tu dispositivo con los intentos fallidos y las sesiones abiertas desde otros dispositivos, que ves en tu cuenta.</li>
@@ -85,7 +85,7 @@
 
   <h2>Cuánto tiempo se guardan y cómo borrarlos</h2>
   <ul>
-    <li><b>Borrar un perfil</b> elimina su nombre, su foto, su PIN y sus permisos guardados. Sus archivos descargados se quedan en el disco.</li>
+    <li><b>Borrar un perfil</b> elimina su nombre, su foto, su PIN y sus permisos guardados, y retira en Google el permiso que había dado. Sus archivos descargados se quedan en el disco.</li>
     <li><b>Desvincular Google</b> o <b>cerrar sesión en YouTube Music</b> borra ese permiso o esa sesión al momento.</li>
     <li><b>En Windows</b>, desinstalar Tonea quita el programa. Tus datos quedan en %APPDATA%\Tonea y la clave de cifrado en %LOCALAPPDATA%\Tonea; bórralas para eliminarlo todo. Tus descargas quedan en su carpeta.</li>
     <li><b>En Android</b>, desinstalar la app borra sus datos. Tus descargas quedan en Música y Videos.</li>

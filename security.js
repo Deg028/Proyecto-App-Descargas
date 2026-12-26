@@ -25,7 +25,33 @@ function readOrCreate(file, make) {
   fs.writeFileSync(file, v, { mode: 0o600 });
   return v;
 }
-const SECRET = Buffer.from(readOrCreate(SECRET_FILE, () => crypto.randomBytes(32).toString('base64')), 'base64');
+// En la app de escritorio el secreto se guarda además protegido con el cifrado del sistema (DPAPI en Windows, vía
+// safeStorage de Electron): solo tu usuario, en este equipo, puede abrirlo; una copia de la carpeta no sirve en otro PC.
+// El archivo sin proteger se borra en cuanto existe la versión protegida.
+const PROTECTED_FILE = path.join(SECRET_DIR, 'secret.key.protegido');
+function systemVault() {
+  try {
+    if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) return null;
+    const { safeStorage } = require('electron');
+    return safeStorage && safeStorage.isEncryptionAvailable() ? safeStorage : null;
+  } catch { return null; }
+}
+function loadSecret() {
+  const vault = systemVault();
+  if (vault && fs.existsSync(PROTECTED_FILE)) {
+    try { const v = vault.decryptString(fs.readFileSync(PROTECTED_FILE)).trim(); if (v) return v; } catch { /* otro usuario u otro equipo */ }
+  }
+  const plain = readOrCreate(SECRET_FILE, () => crypto.randomBytes(32).toString('base64'));
+  if (vault) {
+    try {
+      fs.writeFileSync(PROTECTED_FILE, vault.encryptString(plain), { mode: 0o600 });
+      if (vault.decryptString(fs.readFileSync(PROTECTED_FILE)).trim() === plain) fs.rmSync(SECRET_FILE, { force: true });
+    } catch { /* sin protección del sistema: se queda el archivo normal */ }
+  }
+  return plain;
+}
+const SECRET = Buffer.from(loadSecret(), 'base64');
+const PROTECTED = fs.existsSync(PROTECTED_FILE) && !fs.existsSync(SECRET_FILE);
 const derive = label => Buffer.from(crypto.hkdfSync('sha256', SECRET, Buffer.alloc(0), Buffer.from('tonea:' + label), 32));
 const PEPPER = derive('pin'), ENC_KEY = derive('enc'), FILE_KEY = derive('files');
 // Firma de los enlaces de descarga (dice de qué perfil es el archivo y hasta cuándo vale el enlace)
@@ -138,6 +164,6 @@ function sameOrigin(req, res, next) {
 const cookieAttrs = req => 'HttpOnly; SameSite=Lax; Path=/' + (isHttps(req) ? '; Secure' : '');
 
 module.exports = {
-  SECRET_DIR, KEY_ID, fileSig, makePin, verifyPin, seal, unseal, sidKey, isSidKey,
+  SECRET_DIR, KEY_ID, PROTECTED, fileSig, makePin, verifyPin, seal, unseal, sidKey, isSidKey,
   isPc, viaTunnel, clientIp, isHttps, where, limiter, setLogDir, logEvent, readLog, headers, sameOrigin, cookieAttrs, readOrCreate
 };

@@ -18,7 +18,8 @@ const DATA = path.resolve(process.env.TONEA_DATA || path.join(ROOT, 'data'));
 
 // Carga opcional de variables desde .env (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PORT, HOST…)
 try {
-  for (const l of fs.readFileSync(path.join(ROOT, '.env'), 'utf8').split(/\r?\n/)) {
+  const envFile = [path.join(ROOT, '.env'), path.join(ROOT, 'env.produccion')].find(f => fs.existsSync(f)) || path.join(ROOT, '.env');
+  for (const l of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
     const m = l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
     if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
@@ -317,10 +318,19 @@ app.patch('/api/profiles/:id', (req, res) => {
     for (const [k, x] of Object.entries(sessions)) if (x.profile === p.id && k !== keep) delete sessions[k];
     saveSessions(); S.logEvent('pin-cambiado', req, { perfil: p.name });
   }
-  if (b.google === false) p.google = null;
+  if (b.google === false) { revokeGoogle(p.google); p.google = null; S.logEvent('google-desvinculado', req, { perfil: p.name }); }
   saveProfiles();
   res.json(publicProfile(p));
 });
+// Retira en Google el permiso que dio el perfil (se hace en segundo plano; si falla, se puede retirar a mano en
+// myaccount.google.com/permissions). Al retirar el permiso de larga duración, Google invalida también los demás.
+function revokeGoogle(g) {
+  const t = g && g.yt && g.yt.enc ? S.unseal(g.yt.enc) : null;
+  const token = t && (t.refresh || t.access);
+  if (!token) return;
+  fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }), signal: AbortSignal.timeout(10000) })
+    .then(r => console.log('Google: permiso retirado (' + r.status + ')'), e => console.warn('Google: no se pudo retirar el permiso:', e.message));
+}
 // Borrar un perfil no borra sus canciones: la carpeta se queda en el disco.
 app.delete('/api/profiles/:id', (req, res) => {
   const p = profileById(req.params.id), b = req.body || {};
@@ -328,6 +338,7 @@ app.delete('/api/profiles/:id', (req, res) => {
   const bad = checkPin(p, b.pin, req);
   if (bad) { saveProfiles(); return res.status(403).json({ error: bad }); }
   S.logEvent('perfil-borrado', req, { perfil: p.name });
+  revokeGoogle(p.google);
   profiles.list = profiles.list.filter(x => x !== p);
   try { fs.unlinkSync(avatarFile(p)); } catch { /* no tenía foto */ }
   if (profiles.lastId === p.id) profiles.lastId = null;

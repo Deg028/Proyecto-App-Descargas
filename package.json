@@ -17,7 +17,8 @@
     "update-ytdlp": "node setup.js --update",
     "app:internet": "electron . --lan --tunnel",
     "tunel:fijo": "node scripts/tunel-fijo.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "predist": "node scripts/env-produccion.js"
   },
   "dependencies": {
     "express": "^4.19.2",
@@ -54,12 +55,18 @@
       "shared/**/*",
       "public/**/*",
       "build/icon.ico",
-      ".env",
       "package.json",
       "!**/*.test.js",
       "!node_modules/ffmpeg-static/**",
       "!node_modules/ffprobe-static/**",
-      "!node_modules/electron-builder/**"
+      "!node_modules/electron-builder/**",
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "env.produccion"
+        ]
+      }
     ],
     "extraResources": [
       {

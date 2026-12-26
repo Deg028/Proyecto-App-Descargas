@@ -165,6 +165,7 @@ function setupPlayer(win) {
   // Google rechaza más a menudo los inicios de sesión en ventanas de Chromium incrustado.
   const YTM_LOGIN = 'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=' + encodeURIComponent('https://music.youtube.com/');
   const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
+  const GOOGLE_ONLY = /^https:\/\/([a-z0-9-]+\.)*(google\.com|google\.com\.[a-z]{2}|google\.[a-z]{2,3}|youtube\.com|gstatic\.com|googleusercontent\.com)(:443)?(\/|$)/i;
   const ytmSes = () => { const s = session.fromPartition('persist:tonea-ytm'); s.setUserAgent(FIREFOX_UA); return s; };
   let ytmWin = null;
   ipcMain.handle('ytm-login', () => new Promise(resolve => {
@@ -178,9 +179,16 @@ function setupPlayer(win) {
       const list = await ses.cookies.get({ url: 'https://music.youtube.com' });
       if (list.some(c => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID')) finish(list.map(c => c.name + '=' + c.value).join('; '));
     };
-    w.webContents.on('did-navigate', (_e, url) => check(url));
+    // Solo páginas de Google (y YouTube) por HTTPS: un enlace a otro sitio no se abre aquí, para que nadie pueda
+    // hacerse pasar por Google en esta ventana. El título muestra siempre la dirección real de la página.
+    const showHost = url => { try { const u = new URL(url); w.setTitle('Iniciar sesión en YouTube Music · ' + (u.protocol === 'https:' ? '🔒 ' : '') + u.hostname); } catch { /* sin dirección */ } };
+    const guard = (e, url) => { if (!GOOGLE_ONLY.test(url)) { e.preventDefault(); shell.openExternal(url).catch(() => {}); } };
+    w.webContents.on('will-navigate', guard);
+    w.webContents.on('will-redirect', guard);
+    w.webContents.on('page-title-updated', e => e.preventDefault());
+    w.webContents.on('did-navigate', (_e, url) => { showHost(url); check(url); });
     w.webContents.on('did-navigate-in-page', (_e, url) => check(url));
-    w.webContents.setWindowOpenHandler(({ url }) => { if (isHttp(url)) w.loadURL(url); return { action: 'deny' }; });
+    w.webContents.setWindowOpenHandler(({ url }) => { if (GOOGLE_ONLY.test(url)) w.loadURL(url); else shell.openExternal(url).catch(() => {}); return { action: 'deny' }; });
     w.on('closed', () => { ytmWin = null; finish(''); });
     w.loadURL(YTM_LOGIN);
   }));
