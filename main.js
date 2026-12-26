@@ -1,12 +1,8 @@
 // Tonea de escritorio (Electron): ventana de la app + navegador integrado para YouTube y otros sitios.
-const { app, BrowserWindow, shell, session, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, shell, session, Tray, Menu, ipcMain, nativeImage, screen, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-// Con --lan (Iniciar Tonea.cmd lan / npm run app:lan) el teléfono puede usar Tonea en la misma Wi-Fi, con clave de acceso.
-process.env.HOST = process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
-// Con --tunnel (Iniciar Tonea internet.cmd) se abre además un túnel HTTPS de Cloudflare para usar Tonea fuera de casa.
-if (process.argv.includes('--tunnel')) process.env.TONEA_TUNNEL = '1';
 // Una carga interrumpida por otra (ERR_ABORTED, -3) es normal al navegar rápido: no debe tumbar la app.
 process.on('unhandledRejection', e => console.warn('aviso:', e && e.message ? e.message : e));
 const arg = n => { const a = process.argv.find(x => x.startsWith('--' + n + '=')); return a ? a.split('=').slice(1).join('=') : ''; };
@@ -18,6 +14,56 @@ const isHttp = u => /^https?:\/\//i.test(u);
 const TIMING = process.argv.includes('--timing');
 const mark = n => { if (TIMING) console.log('TIEMPO ' + n + ' ' + Math.round(process.uptime() * 1000) + ' ms'); };
 if (process.env.TONEA_USERDATA) app.setPath('userData', process.env.TONEA_USERDATA);
+
+// ---------- carpetas y modos ----------
+// Instalada, Tonea no puede escribir en su propia carpeta: los datos van a %APPDATA%\Tonea\data, las descargas a
+// Descargas\Tonea (o la carpeta elegida en Ajustes) y yt-dlp/ffmpeg van junto al programa (resources\bin).
+// Desde el código fuente (npm run app) todo sigue en la carpeta del proyecto.
+const PACKED = app.isPackaged;
+const DATA_DIR = process.env.TONEA_DATA || (PACKED ? path.join(app.getPath('userData'), 'data') : path.join(__dirname, 'data'));
+let desk = {};   // ajustes de escritorio guardados en settings.json (carpeta de descargas, teléfono en la Wi-Fi, fuera de casa)
+try { desk = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'settings.json'), 'utf8')); } catch { /* primera vez */ }
+const presetPaths = !!(process.env.TONEA_DATA || process.env.TONEA_DOWNLOADS);   // pruebas: carpetas fijadas a mano
+process.env.TONEA_DATA = DATA_DIR;
+if (PACKED) process.env.TONEA_BIN = path.join(process.resourcesPath, 'bin');
+const DL_DEFAULT = PACKED ? path.join(process.env.TONEA_DOWNLOADS_ROOT || app.getPath('downloads'), 'Tonea') : path.join(__dirname, 'downloads');   // TONEA_DOWNLOADS_ROOT: pruebas
+if (!process.env.TONEA_DOWNLOADS && (desk.downloadDir || PACKED)) process.env.TONEA_DOWNLOADS = desk.downloadDir || DL_DEFAULT;
+if (!process.env.TONEA_DL_DEFAULT) process.env.TONEA_DL_DEFAULT = process.env.TONEA_DOWNLOADS && presetPaths ? process.env.TONEA_DOWNLOADS : DL_DEFAULT;
+// Teléfono en la misma Wi-Fi (con clave de acceso) y fuera de casa (túnel HTTPS de Cloudflare): se activan en Ajustes
+// (o, como antes, con --lan y --tunnel).
+process.env.HOST = process.argv.includes('--lan') || desk.lan ? '0.0.0.0' : '127.0.0.1';
+if (process.argv.includes('--tunnel') || desk.tunnel) process.env.TONEA_TUNNEL = '1';
+// La primera vez que se abre la versión instalada se traen los datos y las descargas de la versión de antes (la carpeta
+// «Tonea» del escritorio): los datos se copian (la de antes queda igual) y las descargas se mueven a la carpeta nueva.
+function migrateLegacy() {
+  const mark = path.join(DATA_DIR, 'migracion.json');
+  if (!PACKED || presetPaths || fs.existsSync(mark)) return;
+  const legacy = process.env.TONEA_LEGACY_DIR || path.join(app.getPath('desktop'), 'Tonea'), info = { at: Date.now(), from: legacy, data: false, files: 0 };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const isTonea = (() => { try { return JSON.parse(fs.readFileSync(path.join(legacy, 'package.json'), 'utf8')).name === 'tonea'; } catch { return false; } })();
+    if (isTonea) {
+      const oldData = path.join(legacy, 'data');
+      if (fs.existsSync(oldData) && !fs.existsSync(path.join(DATA_DIR, 'profiles.json'))) {
+        fs.cpSync(oldData, DATA_DIR, { recursive: true, force: false, errorOnExist: false }); info.data = true;
+        try { desk = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'settings.json'), 'utf8')); } catch { /* sin ajustes */ }
+      }
+      const oldDl = path.join(legacy, 'downloads'), dl = process.env.TONEA_DOWNLOADS;
+      if (dl && fs.existsSync(oldDl)) {
+        fs.mkdirSync(dl, { recursive: true });
+        for (const n of fs.readdirSync(oldDl)) {
+          const from = path.join(oldDl, n), to = path.join(dl, n);
+          if (fs.existsSync(to)) continue;
+          try { fs.renameSync(from, to); } catch { fs.cpSync(from, to, { recursive: true }); }
+          info.files++;
+        }
+      }
+    }
+  } catch (e) { info.error = e.message; }
+  try { fs.writeFileSync(mark, JSON.stringify(info)); } catch { /* sin disco */ }
+}
+migrateLegacy();
+const startHidden = process.argv.includes('--oculto');   // al iniciar Windows: solo el icono de la bandeja
 if (process.platform === 'win32') app.setAppUserModelId('app.tonea.escritorio');   // su propio icono y nombre en la barra de tareas
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -33,7 +79,7 @@ async function createWindow() {
   // La ventana sale primero (con el color de fondo de Tonea) y el servidor arranca mientras tanto.
 
   const win = new BrowserWindow({
-    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#16100D', autoHideMenuBar: true, title: 'Tonea', icon: path.join(__dirname, 'build', 'icon.ico'),
+    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#16100D', autoHideMenuBar: true, title: 'Tonea', icon: path.join(__dirname, 'build', 'icon.ico'), show: !startHidden,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: !arg('shot') }
   });
   mark('ventana visible');
@@ -138,6 +184,14 @@ function setupPlayer(win) {
     w.on('closed', () => { ytmWin = null; finish(''); });
     w.loadURL(YTM_LOGIN);
   }));
+  // Ajustes de escritorio: elegir la carpeta de descargas, reiniciar Tonea para aplicar cambios y abrirla al iniciar Windows
+  ipcMain.handle('desk-info', () => ({ packaged: PACKED, autostart: PACKED && app.getLoginItemSettings({ args: ['--oculto'] }).openAtLogin, downloads: process.env.TONEA_DOWNLOADS || '', version: app.getVersion() }));
+  ipcMain.handle('desk-pick-folder', async (_e, current) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Carpeta de descargas de Tonea', defaultPath: current || app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? '' : r.filePaths[0];
+  });
+  ipcMain.handle('desk-autostart', (_e, on) => { if (!PACKED) return false; app.setLoginItemSettings({ openAtLogin: !!on, args: ['--oculto'] }); return !!on; });
+  ipcMain.handle('desk-relaunch', () => { app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--oculto') }); app.isQuitting = true; app.quit(); return true; });
   // al cerrar la sesión en Tonea también se borra la de esa ventana
   ipcMain.handle('ytm-logout', () => ytmSes().clearStorageData().then(() => true, () => false));
   ipcMain.handle('player-mini', (_e, on) => {

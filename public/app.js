@@ -2477,7 +2477,18 @@ $('#libSort').addEventListener('change', () => { store.set('libSort', $('#libSor
 async function renderSettings() {
   const box = $('#settingsBody'), o = dlOpts(), vq = store.get('def.vq', 720), aq = store.get('def.aq', 192);
   const chips = (key, list, cur, fmt) => '<div class="wm-chips">' + list.map(v => '<button class="chip-btn ' + (String(v) === String(cur) ? 'on' : '') + '" data-set="' + key + '" data-v="' + v + '">' + fmt(v) + '</button>').join('') + '</div>';
-  const draw = (par, st, hasPin) => {
+  const sw = (id, on, title, sub) => '<label class="wm-switch"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><span><b>' + title + '</b><small class="muted">' + sub + '</small></span></label>';
+  // «Este PC»: carpeta de descargas, usar desde el teléfono o fuera de casa y abrir al iniciar Windows (solo en el PC)
+  const deskBox = (d, di) => !d ? '' :
+    '<span class="label">Este PC</span>' +
+    '<div class="set-row"><span class="muted small">Las descargas se guardan en<br><span class="set-path">' + esc(d.downloadDir) + '</span></span>' + (window.tonea && window.tonea.desk ? '<button class="btn outline" data-set="folder">' + ic('library') + 'Cambiar</button>' : '') + '</div>' +
+    (d.downloadDir !== d.defaultDir ? '<button class="set-link" data-set="folder-reset">Volver a la carpeta predeterminada</button>' : '') +
+    sw('setLan', d.lan, 'Usar Tonea desde el teléfono', 'En la misma Wi-Fi, con la clave de acceso (la ves en tu cuenta → Teléfono)') +
+    sw('setTunnel', d.tunnel, 'Usar Tonea fuera de casa', 'Por internet, con un enlace HTTPS seguro de Cloudflare (la primera vez descarga su programa, unos 56 MB)') +
+    (di && di.packaged ? sw('setAuto', di.autostart, 'Abrir Tonea al iniciar Windows', 'Arranca escondida en la bandeja del sistema, lista para descargar') : '') +
+    (d.restart ? '<div class="set-restart"><span>Los cambios se aplican al reiniciar Tonea.</span>' + (window.tonea && window.tonea.desk ? '<button class="btn" data-set="restart">' + ic('reload') + 'Reiniciar ahora</button>' : '') + '</div>' : '') +
+    (di && di.version ? '<p class="muted small set-version">Tonea ' + esc(di.version) + '</p>' : '');
+  const draw = (par, st, hasPin, di) => {
     box.innerHTML =
       '<span class="label">Calidad de video al descargar</span>' + chips('vq', [360, 480, 720, 1080, 1440, 'best'], vq, v => v === 'best' ? 'Máxima' : v + 'p') +
       '<span class="label">Audio MP3</span>' + chips('aq', [128, 192, 256, 320], aq, v => v + ' kbps') +
@@ -2487,18 +2498,33 @@ async function renderSettings() {
       '<label class="wm-switch"><input type="checkbox" id="setSponsor"' + (o.sponsor ? ' checked' : '') + '><span><b>Quitar patrocinios</b><small class="muted">Recorta los anuncios dentro de los videos de YouTube (SponsorBlock)</small></span></label>' +
       '<span class="label">Almacenamiento</span><p class="muted small set-storage">' + (st && st.total ? 'Libre: <b>' + fmtSize(st.free) + '</b> de ' + fmtSize(st.total) + '<br><span class="set-path">' + esc(st.dir) + '</span>' : 'No se pudo leer el espacio libre.') + '</p>' +
       '<span class="label">Carpeta privada</span><div class="set-row"><span class="muted small">' + (hasPin ? 'Protegida con PIN.' : 'Esconde archivos con un PIN.') + '</span><button class="btn outline" data-set="pin">' + (hasPin ? 'Cambiar PIN' : 'Crear PIN') + '</button></div>' +
+      deskBox(par.desk, di) +
       '<span class="label">Apariencia</span><div class="set-row"><span class="muted small">Tema: ' + esc((THEMES.find(t => t.id === theme.id) || THEMES[0]).name) + '</span><button class="btn outline" data-set="theme">' + ic('palette') + 'Tema y colores</button></div>';
     paintIcons(box);
   };
   draw(state.settings || { parallel: 2 }, state.storage, false);
-  const [s, st, pv] = await Promise.all([api('/api/settings').catch(() => ({ parallel: 2 })), loadStorage(), api('/api/private').catch(() => ({ hasPin: false }))]);
+  const [s, st, pv, di] = await Promise.all([api('/api/settings').catch(() => ({ parallel: 2 })), loadStorage(), api('/api/private').catch(() => ({ hasPin: false })),
+    window.tonea && window.tonea.desk ? window.tonea.desk.info().catch(() => null) : null]);
   state.settings = s;
-  if (!$('#sheetSettings').hidden) draw(s, st, pv.hasPin);
+  if (!$('#sheetSettings').hidden) draw(s, st, pv.hasPin, di);
 }
 $('#settingsBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-set]'); if (!b) return;
   const k = b.dataset.set, v = b.dataset.v;
   if (k === 'theme') return openSheet('theme', true);
+  if (k === 'folder' || k === 'folder-reset') {
+    const d = state.settings && state.settings.desk;
+    const dir = k === 'folder' ? await window.tonea.desk.pickFolder(d && d.downloadDir) : '';
+    if (k === 'folder' && !dir) return;
+    try { state.settings = await putSettings({ downloadDir: dir }); } catch (err) { return toast(err.message); }
+    toast('Carpeta guardada: se usará al reiniciar Tonea'); return renderSettings();
+  }
+  if (k === 'restart') {
+    const j = await api('/api/jobs').catch(() => null);
+    const busy = j && (j.jobs || j).filter ? (j.jobs || j).filter(x => x.status === 'running' || x.status === 'queued').length : 0;
+    if (busy) return toast('Espera a que terminen las descargas (' + busy + ') o páusalas antes de reiniciar.');
+    return window.tonea.desk.relaunch();
+  }
   if (k === 'pin') { const s = await api('/api/private').catch(() => ({})); return pinSheet(s.hasPin ? 'change' : 'create'); }
   if (k === 'vq') { const q = v === 'best' ? 'best' : +v; store.set('def.vq', q); store.set('grab.q', q === 'best' ? 2160 : q); }
   if (k === 'aq') { store.set('def.aq', +v); store.set('grab.aq', +v); state.aq = +v; }
@@ -2506,7 +2532,14 @@ $('#settingsBody').addEventListener('click', async e => {
   b.parentNode.querySelectorAll('.chip-btn').forEach(x => x.classList.toggle('on', x === b));
   toast('Guardado');
 });
-$('#settingsBody').addEventListener('change', e => {
+const putSettings = body => api('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+$('#settingsBody').addEventListener('change', async e => {
+  const id = e.target.id;
+  if (id === 'setLan' || id === 'setTunnel') {
+    try { state.settings = await putSettings(id === 'setLan' ? { lan: e.target.checked } : { tunnel: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; return toast(err.message); }
+    toast('Guardado: se aplicará al reiniciar Tonea'); return renderSettings();
+  }
+  if (id === 'setAuto') { const on = await window.tonea.desk.autostart(e.target.checked).catch(() => false); return toast(on ? 'Tonea se abrirá al iniciar Windows' : 'Tonea ya no se abrirá al iniciar Windows'); }
   if (e.target.id === 'setWifi') api('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wifiOnly: e.target.checked }) }).then(s => { state.settings = s; toast(s.wifiOnly ? 'Las descargas esperarán al Wi-Fi' : 'Se descargará también con datos móviles'); loadJobs(); }).catch(err => toast(err.message));
   if (e.target.id === 'setSubs') { saveOpt('subs', e.target.checked); toast(e.target.checked ? 'Los videos se descargarán con subtítulos' : 'Videos sin subtítulos'); }
   if (e.target.id === 'setSponsor') { saveOpt('sponsor', e.target.checked); toast(e.target.checked ? 'Se quitarán los patrocinios' : 'Videos completos, con patrocinios'); }

@@ -11,7 +11,7 @@ const S = require('./security');
 const tunnel = require('./tunnel');
 
 const ROOT = __dirname;
-const BIN = path.join(ROOT, 'bin');
+const BIN = process.env.TONEA_BIN ? path.resolve(process.env.TONEA_BIN) : path.join(ROOT, 'bin');   // instalada: junto al programa
 // TONEA_DOWNLOADS y TONEA_DATA permiten usar otras carpetas (p. ej. para pruebas).
 const DL = path.resolve(process.env.TONEA_DOWNLOADS || path.join(ROOT, 'downloads'));
 const DATA = path.resolve(process.env.TONEA_DATA || path.join(ROOT, 'data'));
@@ -1574,8 +1574,17 @@ app.post('/api/jobs/:id/resume', (req, res) => {
   j.status = 'queued'; queue.push(j); pump();
   res.json(publicJob(j));
 });
-const publicSettings = () => ({ parallel: settings.parallel, wifiOnly: !!settings.wifiOnly, android: !!YT_ANDROID, wifi: netState.wifi });
-app.get('/api/settings', (req, res) => res.json(publicSettings()));
+// Ajustes de escritorio (solo desde el propio PC): carpeta de descargas, teléfono en la misma Wi-Fi y fuera de casa.
+// Se aplican al reiniciar Tonea; «restart» dice si hay cambios pendientes.
+const DL_DEFAULT = process.env.TONEA_DL_DEFAULT ? path.resolve(process.env.TONEA_DL_DEFAULT) : DL;
+function deskSettings() {
+  const want = settings.downloadDir ? path.resolve(settings.downloadDir) : DL_DEFAULT;
+  return { lan: !!settings.lan, tunnel: !!settings.tunnel, downloadDir: want, defaultDir: DL_DEFAULT, active: { lan: EXPOSED, tunnel: TUNNEL, downloadDir: DL },
+    restart: want !== DL || !!settings.lan !== EXPOSED || !!settings.tunnel !== TUNNEL };
+}
+const publicSettings = req => ({ parallel: settings.parallel, wifiOnly: !!settings.wifiOnly, android: !!YT_ANDROID, wifi: netState.wifi,
+  desk: !YT_ANDROID && req && isLocal(req) ? deskSettings() : null });
+app.get('/api/settings', (req, res) => res.json(publicSettings(req)));
 app.put('/api/settings', (req, res) => {
   const b = req.body || {};
   if (b.parallel !== undefined) {
@@ -1584,9 +1593,20 @@ app.put('/api/settings', (req, res) => {
     settings.parallel = n;
   }
   if (b.wifiOnly !== undefined) settings.wifiOnly = !!b.wifiOnly;
+  if (b.lan !== undefined || b.tunnel !== undefined || b.downloadDir !== undefined) {
+    if (YT_ANDROID || !isLocal(req)) return res.status(403).json({ error: 'Esto solo se puede cambiar desde el propio PC.' });
+    if (b.lan !== undefined) settings.lan = !!b.lan;
+    if (b.tunnel !== undefined) settings.tunnel = !!b.tunnel;
+    if (b.downloadDir !== undefined) {
+      const dir = String(b.downloadDir || '').trim();
+      if (dir && !path.isAbsolute(dir)) return res.status(400).json({ error: 'Elige una carpeta válida.' });
+      if (dir) { try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); } catch { return res.status(400).json({ error: 'No se puede guardar en esa carpeta.' }); } }
+      settings.downloadDir = dir && path.resolve(dir) !== DL_DEFAULT ? path.resolve(dir) : '';
+    }
+  }
   try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings)); } catch { /* sin disco */ }
   pump();
-  res.json(publicSettings());
+  res.json(publicSettings(req));
 });
 // La app de Android avisa aquí cada cambio de red (solo desde el propio teléfono).
 app.post('/api/android/net', (req, res) => {

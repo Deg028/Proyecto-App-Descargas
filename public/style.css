@@ -1543,3 +1543,9 @@ button, .chip, .pill { -webkit-tap-highlight-color: transparent; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 .suggest { transform-origin: top center; }
+
+/* Ajustes · Este PC */
+.set-link { align-self: flex-start; margin-top: -4px; padding: 4px 0; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
+.set-restart { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); font-size: 13.5px; font-weight: 600; }
+.set-restart .btn { height: 40px; background: var(--accent); color: var(--accent-ink); }
+.set-version { margin: 4px 0 0; text-align: center; }

@@ -1,6 +1,6 @@
 {
   "name": "tonea",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Tonea: descarga y convierte videos pegando un enlace (video o MP3).",
   "main": "main.js",
   "scripts": {
@@ -16,7 +16,8 @@
     "app:movil": "electron . --size=390x844 --debug",
     "update-ytdlp": "node setup.js --update",
     "app:internet": "electron . --lan --tunnel",
-    "tunel:fijo": "node scripts/tunel-fijo.js"
+    "tunel:fijo": "node scripts/tunel-fijo.js",
+    "dist": "electron-builder --win nsis"
   },
   "dependencies": {
     "express": "^4.19.2",
@@ -29,6 +30,84 @@
     "youtubei.js": "^18.3.0"
   },
   "devDependencies": {
-    "electron": "^33.0.0"
+    "electron": "^33.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Tonea",
+  "author": "Deg",
+  "build": {
+    "appId": "app.tonea.escritorio",
+    "productName": "Tonea",
+    "copyright": "Tonea",
+    "directories": {
+      "output": "D:/ToneaDev/dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "server.js",
+      "music.js",
+      "lyrics.js",
+      "security.js",
+      "tunnel.js",
+      "shared/**/*",
+      "public/**/*",
+      "build/icon.ico",
+      ".env",
+      "package.json",
+      "!**/*.test.js",
+      "!node_modules/ffmpeg-static/**",
+      "!node_modules/ffprobe-static/**",
+      "!node_modules/electron-builder/**"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/yt-dlp",
+        "to": "bin/yt-dlp"
+      },
+      {
+        "from": "bin/ffmpeg.exe",
+        "to": "bin/ffmpeg.exe"
+      },
+      {
+        "from": "bin/ffprobe.exe",
+        "to": "bin/ffprobe.exe"
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "Tonea"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tonea",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "language": "3082",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "artifactName": "Tonea-Setup-${version}.exe",
+      "uninstallDisplayName": "Tonea"
+    },
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "33.4.11"
   }
 }
