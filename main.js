@@ -13,6 +13,11 @@ const arg = n => { const a = process.argv.find(x => x.startsWith('--' + n + '=')
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const isHttp = u => /^https?:\/\//i.test(u);
 
+// Medición del arranque (--timing): escribe cuánto tarda cada paso y se cierra. TONEA_USERDATA: otra carpeta de
+// datos de Electron, para medir con Tonea abierta.
+const TIMING = process.argv.includes('--timing');
+const mark = n => { if (TIMING) console.log('TIEMPO ' + n + ' ' + Math.round(process.uptime() * 1000) + ' ms'); };
+if (process.env.TONEA_USERDATA) app.setPath('userData', process.env.TONEA_USERDATA);
 if (!app.requestSingleInstanceLock()) app.quit();
 
 // Todo lo que se abra dentro del navegador integrado se queda en la app (sin ventanas nuevas).
@@ -23,16 +28,21 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 async function createWindow() {
-  const { start, PORT } = require('./server');
-  try { await start(); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; }
-  const origin = 'http://127.0.0.1:' + PORT;
-
-  session.fromPartition('persist:tonea-browser').setUserAgent(CHROME_UA);
+  mark('electron listo');
+  // La ventana sale primero (con el color de fondo de Tonea) y el servidor arranca mientras tanto.
 
   const win = new BrowserWindow({
-    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#191829', autoHideMenuBar: true, title: 'Tonea',
+    width: Number(arg('size').split('x')[0]) || 1180, height: Number(arg('size').split('x')[1]) || 860, minWidth: 380, minHeight: 600, backgroundColor: '#16100D', autoHideMenuBar: true, title: 'Tonea',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, webviewTag: true, backgroundThrottling: !arg('shot') }
   });
+  mark('ventana visible');
+  const { start, PORT } = require('./server');
+  const origin = 'http://127.0.0.1:' + PORT;
+  mark('servidor cargado');
+  try { await start(); } catch (e) { if (e.code !== 'EADDRINUSE') throw e; }
+  mark('servidor escuchando');
+
+  session.fromPartition('persist:tonea-browser').setUserAgent(CHROME_UA);
   // La página de Google para vincular un perfil (google.com/device) se abre en el navegador del sistema:
   // Google no permite iniciar sesión en vistas incrustadas.
   const GOOGLE_DEVICE = /^https:\/\/(www\.)?google\.com\/device(\/|\?|$)/i;
@@ -64,6 +74,15 @@ async function createWindow() {
       app.quit();
     }, Number(arg('wait')) || 3000));
   }
+  mark('ventana creada');
+  if (TIMING) win.webContents.once('did-finish-load', async () => {
+    mark('página cargada');
+    await new Promise(r => setTimeout(r, 1500));
+    const p = await win.webContents.executeJavaScript('JSON.stringify(Object.fromEntries(performance.getEntriesByType("paint").map(e => [e.name, Math.round(e.startTime)])))');
+    console.log('TIEMPO pintura (desde que la página empieza) ' + p);
+    if (process.env.TONEA_TIMING_DETAIL) console.log('DETALLE ' + await win.webContents.executeJavaScript('JSON.stringify({ nav: (({ responseEnd, domInteractive, domContentLoadedEventEnd, loadEventEnd }) => ({ responseEnd, domInteractive, domContentLoadedEventEnd, loadEventEnd }))(performance.getEntriesByType("navigation")[0].toJSON()), res: performance.getEntriesByType("resource").map(r => [r.name.replace(location.origin, ""), Math.round(r.startTime), Math.round(r.duration)]).sort((x, y) => y[2] - x[2]).slice(0, 12), lt: performance.getEntriesByType("longtask").length })'));
+    app.quit();
+  });
   win.loadURL(origin + (arg('view') ? '#' + arg('view') : ''));
   setupPlayer(win);
 }

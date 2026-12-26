@@ -184,6 +184,9 @@ const accViews = t => {
 const accFresh = t => /hace\s+\d+\s+(segundos?|minutos?|horas?)|hace\s+[1-6]\s+d[ií]as?|\b\d+\s+(minutes?|hours?)\s+ago|\b[1-6]\s+days?\s+ago/i.test(String(t || ''));
 const ytWatch = id => 'https://www.youtube.com/watch?v=' + id;
 const ytThumb = id => 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+// «hace 17 a», «hace 1 m»: YouTube a veces abrevia la fecha; se escribe entera («hace 17 años», «hace 1 mes»).
+const AGO_UNITS = { a: ['año', 'años'], m: ['mes', 'meses'], sem: ['semana', 'semanas'], d: ['día', 'días'], h: ['hora', 'horas'], min: ['minuto', 'minutos'], s: ['segundo', 'segundos'] };
+const fullAgo = t => String(t || '').replace(/^(hace\s+)(\d+)\s*(a|m|sem|d|h|min|s)\.?$/i, (all, h, n, u) => { const w = AGO_UNITS[u.toLowerCase()]; return w ? h + n + ' ' + w[+n === 1 ? 0 : 1] : all; });
 function ytVideo(n) {
   if (!n) return null;
   if (n.type === 'LockupView') {
@@ -195,7 +198,7 @@ function ytVideo(n) {
       id: n.content_id, url: ytWatch(n.content_id), title: str(n.metadata && n.metadata.title), channel: (parts[0] || [])[0] || '', channelUrl: '',
       thumbnail: (img && img.image && img.image[0] && img.image[0].url) || ytThumb(n.content_id), duration: (n.duration && n.duration.seconds) || 0,
       views: parseViews((parts[1] || []).find(t => /vista|view|visualiz/i.test(t))),
-      ago: (parts[1] || []).find(t => /^hace\s|\sago$|^(streamed|emitido)/i.test(t)) || ''
+      ago: fullAgo((parts[1] || []).find(t => /^hace\s|\sago$|^(streamed|emitido)/i.test(t)) || '')
     };
   }
   if (n.type === 'ShortsLockupView') {
@@ -210,7 +213,7 @@ function ytVideo(n) {
     channelUrl: /^UC[\w-]{20,}$/.test(ch || '') ? 'https://www.youtube.com/channel/' + ch : '',
     thumbnail: bigThumb((n.thumbnails && n.thumbnails[0] && n.thumbnails[0].url) || '') || ytThumb(id), duration: secs(n.duration),
     views: parseViews(str(n.view_count || n.short_view_count)),
-    ago: str(n.published)
+    ago: fullAgo(str(n.published))
   };
 }
 function pageVideos(page) {
@@ -423,8 +426,14 @@ async function musicVideo({ id, title, artist }) {
   return best;
 }
 
+// Búsqueda de videos de YouTube con youtubei.js: ~0,7 s (la API oficial tarda ~3 s y yt-dlp ~4 s) y trae las vistas.
+async function videoSearch(q, n = 12) {
+  const r = await (await youtube()).search(q, { type: 'video' });
+  return (r.videos || []).map(ytVideo).filter(v => v && !v.short).slice(0, n);
+}
+
 async function plainLyrics(videoId) {
   try { const l = await (await music()).getLyrics(videoId); return l && l.description ? str(l.description).replace(/\r\n/g, '\n') : ''; } catch { return ''; }
 }
 
-module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, library, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics, musicVideo };
+module.exports = { search, channels, suggestions, getAlbum, getArtist, explore, home, getList, ytFeed, library, shortsSearch, shortsSeq, shortInfo, channelShorts, comments, forget, matchSong, plainLyrics, musicVideo, videoSearch, warm: () => youtube().catch(() => null) };

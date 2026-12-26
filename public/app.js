@@ -308,7 +308,7 @@ function cards(name, items) {
       <div class="vinfo">
         ${chanAv(r.channel, r.channelUrl)}
         <button class="vmeta" data-watch="${name}:${i}" tabindex="-1" aria-hidden="true">
-          <span class="t">${esc(r.title)}</span><span class="m">${esc(cardMeta(r))}</span>
+          <span class="t">${esc(r.title)}</span>${metaLines(r)}
         </button>
         ${r.url ? `<button class="vdl" data-dlopt="${name}:${i}" aria-label="Descargar ${esc(r.title)}: video o MP3" title="Descargar video o MP3">${ic('download')}</button><button class="vmore" data-cmenu="${name}:${i}" aria-label="Más opciones de ${esc(r.title)}">${ic('more')}</button>` : ''}
       </div>
@@ -2679,6 +2679,11 @@ function progBar(r) {
 }
 
 /* ============ tarjetas, biblioteca, descargas, inicio y estados de WhatsApp ============ */
+// En las tarjetas, como en YouTube: el canal en una línea y «vistas · hace X» en la siguiente
+function metaLines(r) {
+  const stats = [r.views ? fmtCount(r.views) + ' vistas' : '', r.ago].filter(Boolean).join(' · ');
+  return (r.channel ? '<span class="m">' + esc(r.channel) + '</span>' : '') + (stats ? '<span class="m">' + esc(stats) + '</span>' : '');
+}
 function cardMeta(r) { return [r.channel, r.views ? fmtCount(r.views) + ' vistas' : '', r.ago].filter(Boolean).join(' · '); }
 function skel(n) { return Array.from({ length: n }, () => '<div class="vcard skel" aria-hidden="true"><div class="vthumb sk"></div><div class="vinfo"><span class="chav sk"></span><span class="sk-lines"><i class="sk"></i><i class="sk"></i></span></div></div>').join(''); }
 // ↓ de una tarjeta: la hoja «Descargar» con video o MP3 y la calidad (con el título y la miniatura desde ya)

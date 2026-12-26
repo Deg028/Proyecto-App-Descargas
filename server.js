@@ -1,5 +1,5 @@
 const express = require('express');
-const { spawn, spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -29,7 +29,13 @@ const EXE = process.platform === 'win32' ? '.exe' : '';
 // (TONEA_YTDLP = { cmd, pre, env }), con QuickJS como intérprete de JavaScript y con su ffmpeg. Las fichas, carátulas
 // y letras van a TONEA_META_DIR para no llenar de .json y .jpg la carpeta de música del teléfono.
 const YT_ANDROID = process.env.TONEA_YTDLP ? JSON.parse(process.env.TONEA_YTDLP) : null;
-const YTDLP = YT_ANDROID ? YT_ANDROID.pre[YT_ANDROID.pre.length - 1] : path.join(BIN, 'yt-dlp' + EXE);
+// En Windows se prefiere yt-dlp «sin empaquetar» (bin/yt-dlp/yt-dlp.exe): el de un solo archivo se descomprime entero
+// cada vez que se ejecuta y tarda ~1,9 s en arrancar; este, ~0,7 s. Si no está, se usa bin/yt-dlp.exe.
+const YTDLP_DIR = path.join(BIN, 'yt-dlp');
+const ytdlpPath = () => (YT_ANDROID ? YT_ANDROID.pre[YT_ANDROID.pre.length - 1]
+  : EXE && fs.existsSync(path.join(YTDLP_DIR, 'yt-dlp.exe')) ? path.join(YTDLP_DIR, 'yt-dlp.exe') : path.join(BIN, 'yt-dlp' + EXE));
+let YTDLP = ytdlpPath();
+const ytdlpIsDir = () => !YT_ANDROID && YTDLP.startsWith(YTDLP_DIR + path.sep);
 const FFMPEG_DIR = process.env.TONEA_FFMPEG_DIR || BIN;
 const META = process.env.TONEA_META_DIR ? path.resolve(process.env.TONEA_META_DIR) : '';
 if (META) fs.mkdirSync(META, { recursive: true });
@@ -473,15 +479,18 @@ function friendlyError(raw) {
 
 // ---------- yt-dlp: intérprete de JavaScript, cookies y actualización ----------
 // YouTube exige un intérprete de JavaScript para descifrar sus enlaces (sin él faltan formatos). Se usa Node.js.
-function findJsRuntime() {
-  if (process.env.JS_RUNTIME) return { path: process.env.JS_RUNTIME, env: {} };
-  if (!process.versions.electron) return { path: process.execPath, env: {} };
-  // En Electron, process.execPath es electron.exe: se busca el Node del sistema y, si no hay, Electron hace de Node.
-  const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['node'], { encoding: 'utf8', windowsHide: true });
-  const found = (r.stdout || '').split(/\r?\n/).map(l => l.trim()).find(Boolean);
-  return found ? { path: found, env: {} } : { path: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } };
+// En Electron, process.execPath es electron.exe: hace de Node (ELECTRON_RUN_AS_NODE) mientras se busca, sin bloquear el
+// arranque, el Node del sistema, que arranca más rápido.
+const JS = process.env.JS_RUNTIME ? { path: process.env.JS_RUNTIME, env: {} }
+  : !process.versions.electron ? { path: process.execPath, env: {} }
+  : { path: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } };
+if (process.versions.electron && !process.env.JS_RUNTIME) {
+  try {
+    const w = spawn(process.platform === 'win32' ? 'where' : 'which', ['node'], { windowsHide: true });
+    let out = ''; w.stdout.on('data', d => (out += d)); w.on('error', () => {});
+    w.on('close', () => { const found = out.split(/\r?\n/).map(l => l.trim()).find(Boolean); if (found) Object.assign(JS, { path: found, env: {} }); });
+  } catch { /* sin «where»: se queda Electron */ }
 }
-const JS = findJsRuntime();
 
 // Cookies (opcionales, para sitios que exigen sesión como Instagram): data/cookies.txt o COOKIES_FROM_BROWSER=firefox|edge|chrome.
 const COOKIES_FILE = path.join(DATA, 'cookies.txt');
@@ -516,13 +525,62 @@ setSubtitleSource(id => new Promise(resolve => {
   });
 }));
 
+// La versión se lee en segundo plano: antes se esperaba al arrancar y la ventana tardaba ~2 s más en salir.
 function ytdlpVersion() {
-  if (!fs.existsSync(YTDLP)) return '';
-  const [cmd, all, env] = ytExec(['--version']);
-  const r = spawnSync(cmd, all, { encoding: 'utf8', windowsHide: true, timeout: 20000, env });
-  return (r.stdout || '').trim();
+  return new Promise(resolve => {
+    if (!fs.existsSync(YTDLP)) return resolve('');
+    const [cmd, all, env] = ytExec(['--version']);
+    let out = '';
+    try {
+      const p = spawn(cmd, all, { windowsHide: true, env });
+      const t = setTimeout(() => p.kill(), 20000);
+      p.stdout.on('data', d => (out += d)); p.on('error', () => { clearTimeout(t); resolve(''); });
+      p.on('close', () => { clearTimeout(t); resolve(out.trim()); });
+    } catch { resolve(''); }
+  });
 }
-let YTDLP_VERSION = ytdlpVersion();
+let YTDLP_VERSION = '';
+const versionReady = ytdlpVersion().then(v => { YTDLP_VERSION = v; return v; });
+
+// Actualización de yt-dlp «sin empaquetar» (él no sabe actualizarse solo): se mira la última versión publicada,
+// se descarga el .zip, se descomprime al lado y se cambia la carpeta. Si yt-dlp está en uso, se deja para luego.
+const YT_LATEST = 'https://github.com/yt-dlp/yt-dlp/releases/latest';
+async function updateYtdlpDir(before) {
+  const r = await fetch(YT_LATEST, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  const tag = ((r.headers.get('location') || '').match(/\/tag\/([^/?#]+)/) || [])[1];
+  if (!tag) throw new Error('no se pudo consultar la última versión');
+  if (tag === before) return { ok: true, changed: false, version: before, message: 'yt-dlp ya está al día (' + before + ')' };
+  if (running > 0) return { ok: false, changed: false, version: before, message: 'Hay descargas en curso: yt-dlp se actualizará más tarde.' };
+  const zip = path.join(BIN, 'yt-dlp-nuevo.zip'), fresh = path.join(BIN, 'yt-dlp.nuevo'), old = path.join(BIN, 'yt-dlp.viejo');
+  const res = await fetch('https://github.com/yt-dlp/yt-dlp/releases/download/' + tag + '/yt-dlp_win.zip', { signal: AbortSignal.timeout(300000) });
+  if (!res.ok) throw new Error('no se pudo descargar (' + res.status + ')');
+  fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
+  try {
+    fs.rmSync(fresh, { recursive: true, force: true }); fs.mkdirSync(fresh, { recursive: true });
+    await unzip(zip, fresh);
+    if (!fs.existsSync(path.join(fresh, 'yt-dlp.exe'))) throw new Error('el .zip no trae yt-dlp.exe');
+    fs.rmSync(old, { recursive: true, force: true });
+    fs.renameSync(YTDLP_DIR, old);   // falla si yt-dlp se está ejecutando: se reintenta otro día
+    try { fs.renameSync(fresh, YTDLP_DIR); } catch (e) { fs.renameSync(old, YTDLP_DIR); throw e; }
+    fs.rm(old, { recursive: true, force: true }, () => {});
+  } finally {
+    fs.rm(zip, { force: true }, () => {}); fs.rm(fresh, { recursive: true, force: true }, () => {});
+  }
+  YTDLP = ytdlpPath();
+  const version = (await ytdlpVersion()) || tag;
+  return { ok: true, changed: version !== before, version, message: 'yt-dlp actualizado a ' + version };
+}
+// Descomprime con el tar.exe de Windows (viene con Windows 10 y 11) o, si no está, con PowerShell.
+function unzip(zip, dest) {
+  const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const [cmd, args] = fs.existsSync(tar) ? [tar, ['-xf', zip, '-C', dest]]
+    : ['powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:Z -DestinationPath $env:D -Force']];
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { windowsHide: true, env: { ...process.env, Z: zip, D: dest } });
+    p.on('error', reject);
+    p.on('close', code => (code === 0 ? resolve() : reject(new Error('no se pudo descomprimir (' + code + ')'))));
+  });
+}
 
 // Los sitios cambian a menudo y yt-dlp se queda viejo: se actualiza solo (una vez al día al arrancar, y cuando una descarga
 // falla con un error típico de versión antigua). Una sola actualización a la vez.
@@ -530,6 +588,13 @@ const UPDATE_STAMP = path.join(DATA, 'ytdlp-update.json');
 let updating = null;
 function updateYtdlp() {
   if (updating) return updating;
+  if (ytdlpIsDir()) {
+    updating = versionReady.then(before => updateYtdlpDir(YTDLP_VERSION || before))
+      .then(r => { YTDLP_VERSION = r.version || YTDLP_VERSION; if (r.ok) stampUpdate(); return r; },
+        e => ({ ok: false, changed: false, version: YTDLP_VERSION, message: 'No se pudo actualizar yt-dlp: ' + e.message }))
+      .finally(() => { updating = null; });
+    return updating;
+  }
   updating = new Promise(resolve => {
     if (!fs.existsSync(YTDLP)) return resolve({ ok: false, changed: false, version: '', message: 'Falta yt-dlp. Ejecuta "npm run setup".' });
     const before = YTDLP_VERSION;
@@ -538,15 +603,16 @@ function updateYtdlp() {
     let out = '';
     p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (out += d));
     p.on('error', e => resolve({ ok: false, changed: false, version: before, message: e.message }));
-    p.on('close', code => {
-      YTDLP_VERSION = ytdlpVersion() || before;
-      try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(UPDATE_STAMP, JSON.stringify({ checked: Date.now() })); } catch { /* sin disco */ }
+    p.on('close', async code => {
+      YTDLP_VERSION = (await ytdlpVersion()) || before;
+      stampUpdate();
       const changed = !!YTDLP_VERSION && YTDLP_VERSION !== before;
       resolve({ ok: code === 0, changed, version: YTDLP_VERSION, message: changed ? 'yt-dlp actualizado a ' + YTDLP_VERSION : code === 0 ? 'yt-dlp ya está al día (' + YTDLP_VERSION + ')' : 'No se pudo actualizar: ' + out.trim().split('\n').pop() });
     });
   }).finally(() => { updating = null; });
   return updating;
 }
+function stampUpdate() { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(UPDATE_STAMP, JSON.stringify({ checked: Date.now() })); } catch { /* sin disco */ } }
 function autoUpdateDaily() {
   if (process.env.TONEA_NO_AUTOUPDATE) return;
   let last = 0;
@@ -839,6 +905,8 @@ app.get('/api/search', async (req, res) => {
   if (hit && Date.now() - hit.at < SEARCH_TTL) return res.json(hit.data);
   const send = data => { searchCache.set(q.toLowerCase(), { at: Date.now(), data }); if (searchCache.size > 100) searchCache.delete(searchCache.keys().next().value); res.json(data); };
   try {
+    // primero youtubei.js (lo más rápido); si falla, la API oficial (si hay clave) y por último yt-dlp
+    try { const results = await ytm.videoSearch(q, 12); if (results.length) return send({ results, source: 'yti' }); } catch (e) { console.warn('búsqueda youtubei:', e.message); }
     if (process.env.YOUTUBE_API_KEY) { // API oficial de YouTube si hay clave; si falla, se usa yt-dlp
       try { return send({ results: await ytApiSearch(q), source: 'api' }); } catch (e) { console.warn('YouTube API:', e.message); }
     }
@@ -1824,7 +1892,8 @@ function start() {
         console.log('Abriendo el túnel de Cloudflare…');
         tunnel.start({ port: PORT, binDir: BIN, pidFile: path.join(DATA, 'cloudflared.pid'), confDir: S.SECRET_DIR, onUrl: u => console.log('Tonea por Internet (HTTPS): ' + u + '/?t=' + TOKEN) });
       }
-      console.log('yt-dlp ' + (YTDLP_VERSION || 'no instalado') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : ''));
+      versionReady.then(v => console.log('yt-dlp ' + (v || 'no instalado') + (ytdlpIsDir() ? ' (rápido)' : '') + ' · JavaScript: ' + JS.path + (cookieSource() ? ' · cookies: ' + cookieSource() : '')));
+      setTimeout(() => ytm.warm(), 1200).unref();   // prepara la conexión con YouTube: la primera búsqueda ya sale rápida
       setTimeout(autoUpdateDaily, 3000).unref();
       setTimeout(cleanYtdlpTemp, 20000).unref();
       setInterval(cleanYtdlpTemp, 3600 * 1000).unref();
