@@ -4,9 +4,9 @@
 // ---------- versiones publicadas (se cambia aquí en cada versión nueva) ----------
 const RELEASE = {
   version: '2.0.0',
-  pc: { file: 'Tonea-Setup-2.0.0.exe', size: '158 MB', sha: '7c5d5cd93b56471fd82520eed9091f4d450b4bd8791fd4f83914164d7ac30832',
+  pc: { file: 'Tonea-Setup-2.0.0.exe', size: '158 MB', sha: 'a3a40c419f46695c06fff5197263c7d27407bdedc4c3beb0967891df983aff51',
     url: 'https://github.com/Deg028/tonea-descargas/releases/download/v2.0.0/Tonea-Setup-2.0.0.exe' },
-  android: { file: 'Tonea-2.0.0.apk', size: '110 MB', sha: '1fe6354deb54c5a82d3a9934954f3bffa1dcfb56b8c1882647261b285c51604b',
+  android: { file: 'Tonea-2.0.0.apk', size: '110 MB', sha: '7d93f7adf44f3a440ce383ea08343fd2635e9c4034251a80884b3f3fb1e4ef3f',
     url: 'https://github.com/Deg028/tonea-descargas/releases/download/v2.0.0/Tonea-2.0.0.apk' }
 };
 
