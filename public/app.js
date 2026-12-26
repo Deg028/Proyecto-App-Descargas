@@ -252,11 +252,38 @@ $('#shareGrid').addEventListener('click', async e => {
 
 /* ============ navegación ============ */
 let currentView = 'home', booted = false;
+// Transiciones entre pantallas (View Transitions del navegador): la barra lateral, la de arriba, la de música y el
+// reproductor quedan quietos y solo cambia el contenido. Entrar a un video, álbum o artista desliza desde la derecha
+// (y la miniatura tocada crece hasta el reproductor); volver, al revés; cambiar de sección, un fundido corto.
+const DETAIL = ['watch', 'album', 'artist'];
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let lastThumb = null;   // la miniatura que se acaba de tocar (para que crezca hasta el reproductor)
+document.addEventListener('click', e => {
+  const card = e.target.closest && e.target.closest('[data-watch], .rel-item, .shelf-item, .vcard, .scard');
+  const img = card && (card.querySelector('img') || (card.closest('.vcard, .scard') || card).querySelector('img'));
+  lastThumb = img ? { el: img, at: Date.now() } : null;
+}, true);
+function viewTransition(fn, kind) {
+  if (!document.startViewTransition || calmMotion.matches || document.hidden) return fn();
+  const html = document.documentElement;
+  const thumb = kind === 'open' && lastThumb && Date.now() - lastThumb.at < 1500 && lastThumb.el.isConnected && lastThumb.el.getBoundingClientRect().width > 0 ? lastThumb.el : null;
+  lastThumb = null;
+  if (thumb) thumb.style.viewTransitionName = 'player';
+  html.dataset.vt = kind;
+  try {
+    const t = document.startViewTransition(() => { if (thumb) thumb.style.viewTransitionName = ''; fn(); });
+    t.finished.finally(() => { if (html.dataset.vt === kind) delete html.dataset.vt; if (thumb) thumb.style.viewTransitionName = ''; });
+  } catch { if (thumb) thumb.style.viewTransitionName = ''; fn(); }
+}
 function show(view) {
   const prev = currentView;
   if (view === 'watch' && currentView !== 'watch') state.from = currentView;
   if (['album', 'artist'].includes(view) && currentView !== view) state.back = currentView;
   currentView = view;
+  const kind = DETAIL.includes(view) && !DETAIL.includes(prev) ? 'open' : DETAIL.includes(prev) && !DETAIL.includes(view) ? 'back' : 'tab';
+  if (booted && prev !== view) viewTransition(() => showNow(view, prev), kind); else showNow(view, prev);
+}
+function showNow(view, prev) {
   document.body.classList.toggle('at-home', view === 'home');
   document.body.classList.toggle('at-watch', view === 'watch');
   if (view !== 'watch') openDl(false);
@@ -1843,8 +1870,9 @@ document.addEventListener('click', async ev => {
 $('#btnMenu').addEventListener('click', () => setWide(!$('#app').classList.contains('wide')));
 $('#btnTheme').addEventListener('click', () => openSheet('settings', true));
 $('#btnAccount').addEventListener('click', () => openSheet('account', true));
-$('#btnCloseTheme').addEventListener('click', () => openSheet('theme', false));
-$('#btnCloseAccount').addEventListener('click', () => openSheet('account', false));
+// la ✕ de cada panel lo cierra (antes solo la tenían Tema y Cuenta: Ajustes, Compartir, Descargar y el menú de acciones
+// solo se cerraban tocando fuera o con Esc)
+for (const k of Object.keys(SHEETS)) { const b = $(SHEETS[k][1]); if (b) b.addEventListener('click', () => openSheet(k, false)); }
 $('#overlay').addEventListener('click', closeSheets);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#np').hidden && !$('#np').classList.contains('pip')) player.collapse(); else closeSheets(); }

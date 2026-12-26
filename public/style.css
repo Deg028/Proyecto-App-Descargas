@@ -1461,3 +1461,85 @@ body.selecting .pbar { display: none; }
 .vmeta { overflow: hidden; }
 .vmeta > span { width: 100%; max-width: 100%; }
 .vmeta .m + .m { margin-top: -3px; }
+
+/* ================= Fase 2: transiciones =================
+   Curvas comunes: salida suave (los elementos llegan rápido y frenan) y entrada breve. */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1); }
+
+/* --- cambio de pantalla (View Transitions): solo se mueve el contenido --- */
+.rail { view-transition-name: rail; }
+.top { view-transition-name: topbar; }
+.pbar { view-transition-name: pbar; }
+#wp { view-transition-name: player; }
+::view-transition-group(rail), ::view-transition-group(topbar), ::view-transition-group(pbar) { animation-duration: .2s; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .22s; animation-timing-function: var(--ease-out); }
+html[data-vt="tab"]::view-transition-old(root) { animation: vtOut .14s var(--ease-in) both; }
+html[data-vt="tab"]::view-transition-new(root) { animation: vtUp .24s var(--ease-out) both; }
+html[data-vt="open"]::view-transition-old(root) { animation: vtOutLeft .2s var(--ease-in) both; }
+html[data-vt="open"]::view-transition-new(root) { animation: vtInRight .3s var(--ease-out) both; }
+html[data-vt="back"]::view-transition-old(root) { animation: vtOutRight .2s var(--ease-in) both; }
+html[data-vt="back"]::view-transition-new(root) { animation: vtInLeft .3s var(--ease-out) both; }
+/* la miniatura tocada crece hasta el reproductor (y el reproductor encoge a la ventanilla al salir) */
+::view-transition-group(player) { animation-duration: .34s; animation-timing-function: var(--ease-out); }
+::view-transition-old(player), ::view-transition-new(player) { width: 100%; height: 100%; object-fit: cover; }
+::view-transition-old(player) { animation: vtFade .18s ease both reverse; }
+@keyframes vtOut { to { opacity: 0; } }
+@keyframes vtUp { from { opacity: 0; transform: translateY(10px); } }
+@keyframes vtOutLeft { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes vtInRight { from { opacity: 0; transform: translateX(36px); } }
+@keyframes vtOutRight { to { opacity: 0; transform: translateX(28px); } }
+@keyframes vtInLeft { from { opacity: 0; transform: translateX(-36px); } }
+@keyframes vtFade { from { opacity: 0; } }
+/* con View Transitions, la animación vieja de cada pantalla sobra */
+@supports (view-transition-name: a) { .view { animation: none; } }
+
+/* --- paneles, fondos y menús: también se animan al cerrarse (antes desaparecían de golpe) --- */
+.overlay, .dl-scrim, .tdlg-scrim { transition: opacity .2s ease, display .2s allow-discrete; }
+.overlay[hidden], .dl-scrim[hidden], .tdlg-scrim[hidden] { display: none; opacity: 0; pointer-events: none; }
+@starting-style { .overlay:not([hidden]), .dl-scrim:not([hidden]) { opacity: 0; } }
+.sheet { transition: opacity .2s ease, translate .28s var(--ease-out), scale .28s var(--ease-out), display .28s allow-discrete; }
+.sheet[hidden] { display: none; opacity: 0; translate: 0 12px; scale: .97; pointer-events: none; transition-duration: .16s, .18s, .18s, .18s; transition-timing-function: var(--ease-in); }
+@starting-style { .sheet:not([hidden]) { opacity: 0; translate: 0 12px; scale: .97; } }
+@media (max-width: 760px) {
+  .sheet { animation: none; transition-duration: .22s, .32s, .32s, .32s; }
+  .sheet[hidden] { opacity: 1; translate: 0 100%; scale: 1; transition-duration: .2s, .24s, .24s, .24s; }
+  @starting-style { .sheet:not([hidden]) { opacity: 1; translate: 0 100%; scale: 1; } }
+}
+/* pantalla de reproducción de música: sube al abrirse y baja al cerrarse */
+.np { transition: opacity .22s ease, translate .32s var(--ease-out), display .32s allow-discrete; }
+.np[hidden] { display: none; opacity: 0; translate: 0 40px; pointer-events: none; transition-timing-function: var(--ease-in); transition-duration: .18s, .22s, .22s; }
+@starting-style { .np:not([hidden]):not(.pip) { opacity: 0; translate: 0 40px; } }
+/* visor de shorts */
+.shv { transition: opacity .2s ease, scale .26s var(--ease-out), display .26s allow-discrete; }
+.shv[hidden] { display: none; opacity: 0; scale: .97; pointer-events: none; }
+@starting-style { .shv:not([hidden]) { opacity: 0; scale: .97; } }
+/* menús flotantes (⋮ del reproductor, de la letra, sugerencias) */
+.wp-menu, .lrc-menu, .suggest { transform-origin: top right; transition: opacity .16s ease, scale .2s var(--ease-out), display .2s allow-discrete; }
+.wp-menu { transform-origin: bottom right; }
+.wp-menu[hidden], .lrc-menu[hidden], .suggest[hidden] { display: none; opacity: 0; scale: .96; }
+@starting-style { .wp-menu:not([hidden]), .lrc-menu:not([hidden]), .suggest:not([hidden]) { opacity: 0; scale: .96; } }
+
+/* --- tarjetas: aparecen en cascada al cargar y responden al pasar el ratón o tocar --- */
+.vgrid > .vcard:not(.skel), .shelf > * { animation: cardIn .34s var(--ease-out) both; }
+.vgrid > .vcard:nth-child(2), .shelf > :nth-child(2) { animation-delay: .03s; }
+.vgrid > .vcard:nth-child(3), .shelf > :nth-child(3) { animation-delay: .06s; }
+.vgrid > .vcard:nth-child(4), .shelf > :nth-child(4) { animation-delay: .09s; }
+.vgrid > .vcard:nth-child(5), .shelf > :nth-child(5) { animation-delay: .12s; }
+.vgrid > .vcard:nth-child(6), .shelf > :nth-child(6) { animation-delay: .15s; }
+.vgrid > .vcard:nth-child(n+7), .shelf > :nth-child(n+7) { animation-delay: .18s; }
+@keyframes cardIn { from { opacity: 0; transform: translateY(12px); } }
+.vthumb { transition: transform .25s var(--ease-out), box-shadow .25s var(--ease-out); }
+.vthumb img { transition: transform .4s var(--ease-out); }
+@media (hover: hover) {
+  .vcard:hover .vthumb { box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+  .vcard:hover .vthumb img { transform: scale(1.04); }
+}
+.vthumb:active { transform: scale(.98); }
+button, .chip, .pill { -webkit-tap-highlight-color: transparent; }
+.pill, .chip-btn, .round-btn, .icon-btn, .pb-btn { transition: background-color .15s, color .15s, transform .12s var(--ease-out), filter .15s; }
+.pill:active, .chip-btn:active, .round-btn:active, .icon-btn:active, .pb-btn:active { transform: scale(.95); }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+.suggest { transform-origin: top center; }
